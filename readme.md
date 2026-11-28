@@ -273,6 +273,21 @@ This means:
 -   Do **not** rely on an `afterGet` hook to remove documents or fields a client is not allowed to see. A client can bypass it by requesting `?returnType=checkpoint` or `?fromOpLogId=0`. Oplog entries for deletes contain the complete deleted documents.
 -   If clients may only see part of a collection, store that part in a separate collection.
 
+### Calling the database from hooks
+
+Hooks can call the database in-process through `req.startupDB`, without an HTTP round-trip. Each function matches an HTTP method:
+
+| Function                                       | HTTP method |
+| ---------------------------------------------- | ----------- |
+| `req.startupDB.getObjects(collection, query)`  | GET         |
+| `req.startupDB.headObjects(collection)`        | HEAD        |
+| `req.startupDB.createObjects(collection, docs)` | POST        |
+| `req.startupDB.updateObjects(collection, docs)` | PUT         |
+| `req.startupDB.patchObjects(collection, docs)` | PATCH       |
+| `req.startupDB.deleteObjects(collection, docs)` | DELETE      |
+
+`headObjects` returns `{ statusCode: 200, headers }` with the same headers as `HEAD /collection`: `x-last-checkpoint-time` (0 when there is no checkpoint) and `x-last-oplog-id` (-1 when the oplog is empty). It reads the checkpoint and oplog files and never loads the collection into memory, so it is a cheap way to check whether a collection exists.
+
 ### Route parameters in hooks
 
 To define hooks for a specific route, one would add a middleware function before the catchall route like so:

@@ -1,6 +1,6 @@
 {
 	"name": "startupdb",
-	"version": "2.0.51",
+	"version": "2.1.0",
 	"description": "a filebased database for Express",
 	"main": "dist/server.js",
 	"repository": {
@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"test-behaviour": "mocha ./test/behaviour0.js && mocha ./test/behaviour1.js ",
-		"test": "mocha ./test/behaviour0.js && mocha ./test/implementation0.js && mocha ./test/implementation1.js && mocha ./test/behaviour1.js && mocha ./test/oplogNoOverwrite.js && mocha ./test/oplogIntegrity.js && mocha ./test/arrayManifest.js",
+		"test": "mocha ./test/behaviour0.js && mocha ./test/implementation0.js && mocha ./test/implementation1.js && mocha ./test/behaviour1.js && mocha ./test/oplogNoOverwrite.js && mocha ./test/oplogIntegrity.js && mocha ./test/arrayManifest.js && mocha ./test/headObjects.js",
 		"coverage": "nyc npm run test",
 		"build": "tsc -p tsconfig.json"
 	},

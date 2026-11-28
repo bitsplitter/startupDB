@@ -29,9 +29,7 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
     if (req.startupDB.options.opLogArchive != undefined && archive !== true && archive !== false)
         return { statusCode: 400, message: { error: 'No archive option specified', errorId: 'pL40dIKj81aW' } }
 
-    const contentType = commandParameters.options?.contentType
     const force = commandParameters.options?.force
-    const fileType = contentType == 'ndjson' ? '.ndjson' : '.json'
     const oplogFiles = await persist.readdir('./oplog/' + collection, req.startupDB)
     if (oplogFiles.length == 0 && !force) return { response: 'OK' }
     const dataFiles = req.startupDB.dataFiles
@@ -50,7 +48,7 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
         const oldCheckPoint = startupDB[collectionId].checkPoint
         const newCheckPoint = startupDB[collectionId].nextOpLogId - 1
         const checkpointDir = './checkpoint/' + collection
-        const latestFile = checkpointDir + '/latest' + fileType
+        const latestFile = checkpointDir + '/latest.json'
         const tmpFile = latestFile + '.tmp'
 
         // If memory says "never checkpointed" while numbered checkpoints exist on disk, this collection was
@@ -58,45 +56,25 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
         // checkpoint with (near) empty data and clear the oplog, so refuse.
         if (oldCheckPoint == 0) {
             const checkpointFiles = await persist.readdir(checkpointDir, req.startupDB)
-            if (checkpointFiles.some((file: string) => /^\d+\.(json|ndjson)(\.gz)?$/.test(file)))
+            if (checkpointFiles.some((file: string) => /^\d+\.json$/.test(file)))
                 return { statusCode: 500, message: { error: 'Refusing to overwrite checkpoint: no checkpoint in memory but numbered checkpoints exist on disk', errorId: 'kQ2vNxR8mEpz' } }
         }
 
         // Write the new checkpoint to a temporary file first so the latest checkpoint never ceases to exist.
         const savedAt = new Date()
-        if (fileType == '.ndjson') {
-            const json = startupDB[collectionId]
-            const ndJsonHeader = {
-                options: json.options,
-                lastAccessed: json.lastAccessed,
-                lastModified: json.lastModified,
-                data: Array.isArray(json.data) ? [] : {},
-                checkPoint: newCheckPoint,
-                nextOpLogId: json.nextOpLogId,
-                savedAt: savedAt,
-                dbEngine: '2.0',
-            }
-            try {
-                await persist.writeCheckpointToStream(ndJsonHeader, json.data, checkpointDir, 'latest.ndjson.tmp', req.startupDB)
-            } catch (err) {
-                debugLogger(err)
-                return { statusCode: 500, message: { error: 'Cannot save checkpoint', errorId: 'Wms3x0goxHni' } }
-            }
-        } else {
-            let bufferToPersist = ''
-            try {
-                bufferToPersist = JSON.stringify({ ...startupDB[collectionId], checkPoint: newCheckPoint, savedAt: savedAt })
-            } catch (err) {
-                debugLogger(err)
-                return { statusCode: 500, message: { error: 'Cannot serialize checkpoint, object too large?', errorId: 'RKdCqPkPyr7p' } }
-            }
+        let bufferToPersist = ''
+        try {
+            bufferToPersist = JSON.stringify({ ...startupDB[collectionId], checkPoint: newCheckPoint, savedAt: savedAt })
+        } catch (err) {
+            debugLogger(err)
+            return { statusCode: 500, message: { error: 'Cannot serialize checkpoint, object too large?', errorId: 'RKdCqPkPyr7p' } }
+        }
 
-            try {
-                await persist.writeFile(checkpointDir, 'latest' + fileType + '.tmp', bufferToPersist, req.startupDB)
-            } catch (err) {
-                debugLogger(err)
-                return { statusCode: 500, message: { error: 'Cannot save checkpoint', errorId: 'Wms3x0goxHni' } }
-            }
+        try {
+            await persist.writeFile(checkpointDir, 'latest.json.tmp', bufferToPersist, req.startupDB)
+        } catch (err) {
+            debugLogger(err)
+            return { statusCode: 500, message: { error: 'Cannot save checkpoint', errorId: 'Wms3x0goxHni' } }
         }
 
         // An array collection's manifest is written before the oplog files it accounts for are removed, so it never lags behind:
@@ -115,7 +93,7 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
         // On failure the old checkpoint is still intact and no in-memory state has changed.
         try {
             if (oldCheckPoint > 0 && persist.existsSync(latestFile, req.startupDB))
-                await persist.copyFile(latestFile, checkpointDir + '/' + oldCheckPoint + fileType, req.startupDB)
+                await persist.copyFile(latestFile, checkpointDir + '/' + oldCheckPoint + '.json', req.startupDB)
             await persist.replaceFile(tmpFile, latestFile, req.startupDB)
         } catch (err) {
             debugLogger(err)

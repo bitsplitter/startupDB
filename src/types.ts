@@ -7,7 +7,6 @@ export type StorageType = 'array' | 'object'
 
 export type FlushOptions = {
     archive?: boolean
-    contentType?: 'json' | 'ndjson'
     force?: boolean
 }
 
@@ -86,6 +85,8 @@ export type DBConfig = {
     executeDBAcommand: (payload: any) => Promise<any>
     pullOplog: (collection: string) => Promise<void>
     getCollectionMeta?: (collection: string) => Promise<CollectionMeta | undefined>
+    /** In-process HEAD: the same headers as HTTP HEAD, read from disk, without loading the collection */
+    headObjects: (collection: string) => Promise<DBResponse>
     contentLength: number
 }
 /** What a write needs to know about a collection, without its data */

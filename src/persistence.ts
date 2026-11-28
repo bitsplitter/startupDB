@@ -3,7 +3,6 @@ import { DBConfig } from './types'
 import fs from 'fs-extra'
 import path from 'path'
 import { v4 as uuidv4 } from 'uuid'
-const highWaterMark = 64 * 1024
 const OPLOG_FILE_EXISTS = 'OPLOG_FILE_EXISTS'
 const isOplogFileName = (fileName: string) => /^\d+\.json$/.test(fileName)
 
@@ -183,7 +182,7 @@ const replaceFile = async function (tmpFile: string, fileName: string, db: DBCon
         try {
             await renameWithRetry(path.join(rootDir, tmpFile), path.join(rootDir, fileName))
         } catch (err) {
-            // Not all file types are mirrored to secondary dirs (e.g. ndjson checkpoints)
+            // A secondary dir that lacks the temporary file is skipped; the primary rename below must still succeed
             if (err.code != 'ENOENT') throw err
         }
     }
@@ -325,72 +324,6 @@ const removeAllManifests = async function (db: DBConfig) {
     for (const rootDir of [db.dataFiles, ...(db.options.secondaryDataDirs || [])]) await removeIn(path.join(rootDir, 'checkpoint'))
 }
 
-function drain(writer) {
-    return new Promise((resolve) => writer.once('drain', resolve))
-}
-
-async function writeCheckpointToStream(metaData: any, json: any, dirName: string, fileName: string, db: DBConfig) {
-    fs.ensureDirSync(path.join(db.dataFiles, dirName))
-
-    // 'w' (not 'a'): a leftover file from a previously failed write must not be appended to
-    const writer = fs.createWriteStream(path.join(db.dataFiles, dirName, fileName), { highWaterMark: highWaterMark, flags: 'w' })
-    const finished = new Promise<void>((resolve, reject) => {
-        writer.once('error', reject)
-        writer.once('finish', () => resolve())
-    })
-    const writeOrDrain = async function (payload: string) {
-        if (!writer.write(payload)) await Promise.race([drain(writer), finished])
-    }
-    await writeOrDrain(JSON.stringify(metaData) + '\n')
-    if (Array.isArray(json)) {
-        for (const obj of json) await writeOrDrain(JSON.stringify(obj) + '\n')
-    } else {
-        for (const obj of Object.values(json)) await writeOrDrain(JSON.stringify(obj) + '\n')
-    }
-    writer.end()
-    await finished
-}
-
-async function readCheckpointFromStream(dirName: string, fileName: string, db: DBConfig): Promise<any> {
-    return new Promise((resolve, reject) => {
-        const newObject = {} as any
-        let buf = ''
-        let totalBytes = 0
-        let reader
-        try {
-            reader = fs.createReadStream(path.join(db.dataFiles, dirName, fileName), { highWaterMark: highWaterMark })
-        } catch (err) {
-            resolve({})
-            return
-        }
-        reader.on('data', function (chunk) {
-            buf += chunk
-            totalBytes += chunk.length
-            do {
-                const newLinePos = buf.indexOf('\n')
-                if (newLinePos == -1) break
-                const line = buf.substring(0, newLinePos)
-                buf = buf.substring(newLinePos + 1)
-
-                if (!line) continue
-                const obj = JSON.parse(line)
-                if (!newObject.data) Object.assign(newObject, obj)
-                else {
-                    if (Array.isArray(newObject.data)) newObject.data.push(obj)
-                    else newObject.data[obj.id] = obj
-                }
-            } while (true)
-        })
-        reader.on('end', function () {
-            newObject.totalBytes = totalBytes
-            resolve(newObject)
-        })
-        reader.on('error', (err) => {
-            if (err.code == 'ENOENT') resolve({})
-            reject()
-        })
-    })
-}
 export default {
     archive,
     copyFile,
@@ -413,6 +346,4 @@ export default {
     writeFileSync,
     writeNewFile,
     writeManifest,
-    writeCheckpointToStream,
-    readCheckpointFromStream,
 }

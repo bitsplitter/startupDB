@@ -364,24 +364,17 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
 
             let checkpointFile: string | null = null
             try {
-                const ndJsononObject = await persist.readCheckpointFromStream(dataDirectory, 'latest.ndjson', db)
-                if (ndJsononObject.savedAt) {
-                    checkpointFile = dataDirectory + '/latest.ndjson'
-                    startupDB[collectionId] = ndJsononObject
-                    startupDB[collectionId].length = ndJsononObject.totalBytes
-                } else {
-                    const raw = <string>(<unknown>await persist.readFile(dataDirectory, 'latest.json', db))
-                    checkpointFile = dataDirectory + '/latest.json'
-                    // This contains a previously saved checkpoint
-                    startupDB[collectionId] = JSON.parse(raw)
-                    startupDB[collectionId].length = raw.length
-                }
+                const raw = <string>(<unknown>await persist.readFile(dataDirectory, 'latest.json', db))
+                checkpointFile = dataDirectory + '/latest.json'
+                // This contains a previously saved checkpoint
+                startupDB[collectionId] = JSON.parse(raw)
+                startupDB[collectionId].length = raw.length
             } catch (err: any) {
                 if (err?.code == 'ENOENT') {
                     // The latest checkpoint is missing. If numbered checkpoints exist, a flush did not complete:
                     // treating this as an empty collection would lose data when the next flush overwrites it.
                     const checkpointFiles = await persist.readdir(dataDirectory, db)
-                    if (checkpointFiles.some((file: string) => /^\d+\.(json|ndjson)(\.gz)?$/.test(file))) {
+                    if (checkpointFiles.some((file: string) => /^\d+\.json$/.test(file))) {
                         err.statusCode = 503
                         throw err
                     }
@@ -702,22 +695,10 @@ const getHeaders = function (collectionId: string) {
         'x-last-oplog-id': startupDB[collectionId].nextOpLogId - 1,
     }
 }
-const getOfflineHeaders = async function (collectionId: string, db: DBConfig) {
-    const ndJsonFileName = './checkpoint/' + collectionId + '/latest.ndjson'
-    const oplogFolder = './oplog/' + collectionId
-    if (persist.existsSync(ndJsonFileName, db) || persist.existsSync(ndJsonFileName + '.gz', db)) {
-        const fsStats = await persist.fileStats(ndJsonFileName, db)
-        return {
-            'x-last-checkpoint-time': fsStats.birthtimeMs,
-            'x-last-oplog-id': (await persist.mostRecentFile(oplogFolder, db)) || -1,
-            'Content-Type': 'application/x-ndjson',
-        }
-    }
-    const fileName = './checkpoint/' + collectionId + '/latest.json'
-
+const getOfflineHeaders = async function (collection: string, db: DBConfig) {
     return {
-        'x-last-checkpoint-time': (await persist.fileStats(fileName, db)).birthtimeMs,
-        'x-last-oplog-id': (await persist.mostRecentFile(oplogFolder, db)) || -1,
+        'x-last-checkpoint-time': (await persist.fileStats('./checkpoint/' + collection + '/latest.json', db)).birthtimeMs,
+        'x-last-oplog-id': (await persist.mostRecentFile('./oplog/' + collection, db)) || -1,
         'Content-Type': 'application/json',
     }
 }
@@ -790,9 +771,7 @@ const dbGetObjects = async function (db: DBConfig, collection: string, payload: 
 const getRawCheckpoint = function (req: Req, res: Res, next: NextFunction, collection: string, fileName: string) {
     const db = req.startupDB
     const dataDirectory = './checkpoint/' + collection
-    if (fileName.includes('.gz')) res.set('Content-Encoding', 'gzip')
-    if (fileName.includes('.ndjson')) res.set('Content-Type', 'application/x-ndjson')
-    else res.set('Content-Type', 'application/json')
+    res.set('Content-Type', 'application/json')
     // pipeline (unlike pipe) destroys the read stream when the response closes prematurely,
     // so disconnecting clients cannot leak file handles that keep the checkpoint 'in use'
     pipeline(fs.createReadStream(path.join(db.dataFiles, dataDirectory, fileName)), res, (err) => {
@@ -1033,10 +1012,7 @@ const processMethod = async function (
         if (response?.statusCode == 0) {
             if (req.method == 'GET' && query['fromOpLogId']) return await sendOpLog(req, res, next, parseInt(query['fromOpLogId']))
             if (req.method == 'GET' && query.returnType?.toLowerCase() == 'checkpoint') {
-                const fileNameScanOrder = req.headers['accept'] == 'application/x-ndjson' ? ['latest.ndjson.gz', 'latest.ndjson'] : ['latest.json.gz', 'latest.json']
-                for (const fileName of fileNameScanOrder) {
-                    if (await rawCheckpointExists(req, res, next, collection, fileName)) return getRawCheckpoint(req, res, next, collection, fileName)
-                }
+                if (await rawCheckpointExists(req, res, next, collection, 'latest.json')) return getRawCheckpoint(req, res, next, collection, 'latest.json')
                 return res.status(200).send({ lastAccessed: 0, lastModified: 0, checkPoint: 0, nextOpLogId: 1, data: {}, savedAt: 0, length: 0 })
             }
             // Before-hooks already ran. A hook that returned a body (the v7 reports) never
@@ -1088,6 +1064,9 @@ const setupStartupDB = function (): DBConfig {
     const noopGetCollectionMeta = async function (collection: string): Promise<CollectionMeta | undefined> {
         return undefined
     }
+    const noopHeadObjects = async function (collection: string): Promise<DBResponse> {
+        return { statusCode: 0, headers: {} }
+    }
     return {
         options: {},
         dataFiles: '',
@@ -1101,6 +1080,7 @@ const setupStartupDB = function (): DBConfig {
         executeDBAcommand: noopExecuteDBAcommad,
         pullOplog: noopPullOplog,
         getCollectionMeta: noopGetCollectionMeta,
+        headObjects: noopHeadObjects,
     }
 }
 /**
@@ -1163,6 +1143,11 @@ const db = function (options: DBOptions) {
             if (options.readOnly) return res.sendStatus(403)
             if (!tools.isValidCollectionName(collection)) return invalidCollectionName()
             return dbPatchObjects(req.startupDB, collection, tools.ensureArray(payload))
+        }
+        // HEAD: reads the checkpoint and oplog files, never loads the collection
+        req.startupDB.headObjects = async function (collection: string): Promise<DBResponse> {
+            if (!tools.isValidCollectionName(collection)) return invalidCollectionName()
+            return { statusCode: 200, ...(await dbGetHeaders(req.startupDB, collection)) }
         }
         req.startupDB.getCollectionMeta = async function (collection: string) {
             if (!tools.isValidCollectionName(collection)) return undefined
