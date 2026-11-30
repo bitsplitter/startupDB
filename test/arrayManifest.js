@@ -227,6 +227,43 @@ describe('Array collections write through their manifest', function () {
         })
     })
 
+    describe('a flush racing another flush or a POST on a cold array collection', function () {
+        const checkpoint = (collection) => JSON.parse(fs.readFileSync(path.join(dataDir, 'checkpoint', collection, 'latest.json'), 'utf8'))
+        it('two concurrent flushes never write a checkpoint without data', async function () {
+            const c = 'shard/doubleflush'
+            await ensureArray(c)
+            await post(c, rows(3)).expect(200)
+            await post(c, rows(3, 4)).expect(200)
+            await dbaCommand({ command: 'clearCache', collection: c }).expect(200)
+            await Promise.all([dbaCommand({ command: 'flush', collection: c }).expect(200), dbaCommand({ command: 'flush', collection: c }).expect(200)])
+            assert.ok(Array.isArray(checkpoint(c).data), 'latest.json has no data')
+            await post(c, rows(1, 7)).expect(200)
+            await dbaCommand({ command: 'clearCache', collection: c }).expect(200)
+            assert.strictEqual((await get(c).expect(200)).body.length, 7)
+        })
+        it('a flush racing POSTs never writes a checkpoint without data', async function () {
+            const c = 'shard/flushpost'
+            await ensureArray(c)
+            await post(c, rows(3)).expect(200)
+            await dbaCommand({ command: 'clearCache', collection: c }).expect(200)
+            await Promise.all([dbaCommand({ command: 'flush', collection: c }).expect(200), post(c, rows(1, 4)).expect(200), post(c, rows(1, 5)).expect(200)])
+            assert.ok(Array.isArray(checkpoint(c).data), 'latest.json has no data')
+            await dbaCommand({ command: 'clearCache', collection: c }).expect(200)
+            assert.strictEqual((await get(c).expect(200)).body.length, 5)
+        })
+        it('a checkpoint without data fails with a 503 instead of a TypeError', async function () {
+            const c = 'shard/nodata'
+            await ensureArray(c)
+            await post(c, rows(1)).expect(200)
+            const file = path.join(dataDir, 'checkpoint', c, 'latest.json')
+            const broken = checkpoint(c)
+            delete broken.data
+            fs.writeFileSync(file, JSON.stringify(broken))
+            await dbaCommand({ command: 'clearCache', collection: c }).expect(200)
+            await get(c).expect(503)
+        })
+    })
+
     describe('object collections', function () {
         it('are loaded on write as before and get no manifest', async function () {
             const c = 'objects'

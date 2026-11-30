@@ -22,6 +22,12 @@ const clearOplog = async function (collection: string, oldCheckPoint: number, ne
         await persist.remove(`oplog/${collection}/${operation}.json`, db)
     }
 }
+// A checkpoint must never be written from an entry without data: loading it would fail on every request.
+const hasCheckpointData = function (entry: any, isDataLoaded: (entry: any) => boolean) {
+    if (!isDataLoaded(entry)) return false
+    if (entry.options?.storageType == 'array') return Array.isArray(entry.data)
+    return typeof entry.data == 'object' && entry.data !== null
+}
 const flush = async function (req: Req, commandParameters: FlushCommandParams, { startupDB, initStartupDB, isDataLoaded, manifestOf, toManifestOnlyEntry }) {
     const collection = commandParameters.collection
     const archive = commandParameters.options?.archive
@@ -36,14 +42,28 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
     const collectionId = dataFiles + '/' + collection
     // An array collection that is only in memory for this flush is released again afterwards
     const wasLoaded = isDataLoaded(startupDB[collectionId])
-    if (!startupDB[collectionId]?.data) await initStartupDB(req.startupDB, collection)
 
-    let mutex: MutexInterface = startupDB[collectionId]?.lock
-    if (!mutex?.acquire) {
-        mutex = new Mutex()
-        startupDB[collectionId].lock = mutex
+    // Loading releases the lock, and while we wait to take it again another flush or a write may release the data of an
+    // array collection (a manifest-only entry). Serializing that entry would write a checkpoint without data, so check
+    // again under the lock and reload when needed.
+    let release: MutexInterface.Releaser | undefined
+    for (let attempt = 0; attempt < 3 && !release; attempt++) {
+        if (!hasCheckpointData(startupDB[collectionId], isDataLoaded)) await initStartupDB(req.startupDB, collection)
+        let mutex: MutexInterface = startupDB[collectionId]?.lock
+        if (!mutex?.acquire) {
+            mutex = new Mutex()
+            startupDB[collectionId].lock = mutex
+        }
+        const releaseLock = await mutex.acquire()
+        if (hasCheckpointData(startupDB[collectionId], isDataLoaded)) {
+            release = releaseLock
+            break
+        }
+        releaseLock()
+        // A concurrent flush may already have checkpointed everything
+        if (!force && (await persist.readdir('./oplog/' + collection, req.startupDB)).length == 0) return { response: 'OK' }
     }
-    const release = await mutex.acquire()
+    if (!release) return { statusCode: 503, message: { error: 'Collection data was released while flushing, try again', errorId: 'Fx7bQ2nVwL4k' } }
     try {
         const oldCheckPoint = startupDB[collectionId].checkPoint
         const newCheckPoint = startupDB[collectionId].nextOpLogId - 1

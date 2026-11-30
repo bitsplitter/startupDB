@@ -367,7 +367,15 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
                 const raw = <string>(<unknown>await persist.readFile(dataDirectory, 'latest.json', db))
                 checkpointFile = dataDirectory + '/latest.json'
                 // This contains a previously saved checkpoint
-                startupDB[collectionId] = JSON.parse(raw)
+                const parsed = JSON.parse(raw)
+                const isArray = parsed?.options?.storageType == 'array'
+                if (isArray ? !Array.isArray(parsed?.data) : typeof parsed?.data != 'object' || parsed?.data === null) {
+                    // Do not replay the oplog onto it: that fails on every request with a TypeError. Restore latest.json from a numbered checkpoint.
+                    const err: any = new Error(`${dataDirectory}/latest.json has no ${isArray ? 'array ' : ''}data`)
+                    err.statusCode = 503
+                    throw err
+                }
+                startupDB[collectionId] = parsed
                 startupDB[collectionId].length = raw.length
             } catch (err: any) {
                 if (err?.code == 'ENOENT') {

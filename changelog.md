@@ -1,3 +1,8 @@
+# v2.1.1
+
+-   Fixed: a **flush** of an array collection that raced another flush or a write could write a `latest.json` without `data` and clear the oplog. Every later load of that collection then failed with `Cannot read properties of undefined (reading 'push')`. The flush now checks under the lock that the data is still loaded and reloads it when needed.
+-   Loading a checkpoint without `data` now fails with a 503 that names the file, instead of a TypeError while replaying the oplog.
+
 # v2.1.0
 
 -   Added `req.startupDB.headObjects(collection)`: the in-process counterpart of `HEAD /collection`. It returns the same headers and never loads the collection.
