@@ -46,6 +46,8 @@ export type DBResponse = {
     data?: object
     message?: any
     headers?: object
+    /** After a write: the oplog entry it made (opLogId, timestamp, data, oldData). For hooks; never sent to the client. */
+    operation?: Operation
 }
 
 export type DBOptions = {
@@ -84,6 +86,8 @@ export type DBConfig = {
     patchObjects: (collection: string, payload: ArrayOfDBDataObjects) => Promise<DBResponse>
     executeDBAcommand: (payload: any) => Promise<any>
     pullOplog: (collection: string) => Promise<void>
+    /** The complete oplog entries of a collection since its checkpoint, in order, oldData included */
+    readOplog: (collection: string) => Promise<Array<Operation>>
     getCollectionMeta?: (collection: string) => Promise<CollectionMeta | undefined>
     /** In-process HEAD: the same headers as HTTP HEAD, read from disk, without loading the collection */
     headObjects: (collection: string) => Promise<DBResponse>

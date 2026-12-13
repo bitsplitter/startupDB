@@ -288,6 +288,21 @@ Hooks can call the database in-process through `req.startupDB`, without an HTTP 
 
 `headObjects` returns `{ statusCode: 200, headers }` with the same headers as `HEAD /collection`: `x-last-checkpoint-time` (0 when there is no checkpoint) and `x-last-oplog-id` (-1 when the oplog is empty). It reads the checkpoint and oplog files and never loads the collection into memory, so it is a cheap way to check whether a collection exists.
 
+### The oplog entry of a write
+
+Every write is one oplog entry. After a write, hooks can read that entry:
+
+-   an after-hook finds it as `response.operation`;
+-   an in-process write (`createObjects`, `updateObjects`, `patchObjects`, `deleteObjects`) returns it as `operation` next to `statusCode` and `data`.
+
+```js
+{ operation: 'update', collection: 'user', opLogId: 12, timestamp: { unixTimeStamp, timeStamp }, data: [/* new documents */], oldData: [/* documents before the write */] }
+```
+
+`data` holds the new documents (create, update) or the patches (patch); `oldData` holds the documents as they were (update, patch, delete). It is absent when nothing was written, and it is never sent to the client.
+
+`req.startupDB.readOplog(collection)` returns all entries since the collection's checkpoint, in order, as an array. Unlike `?fromOpLogId=` it keeps `oldData` for update and patch entries. It waits for a running write or flush, and it never loads the data of an array collection. After a flush it returns an empty array.
+
 ### Route parameters in hooks
 
 To define hooks for a specific route, one would add a middleware function before the catchall route like so:

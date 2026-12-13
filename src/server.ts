@@ -573,6 +573,26 @@ const dbGetCollectionMeta = async function (db: DBConfig, collection: string): P
     return { checkPoint: entry.checkPoint || 0, nextOpLogId: entry.nextOpLogId, savedAt: entry.savedAt || 0, options: entry.options || {} }
 }
 
+/**
+ * The complete oplog entries of a collection since its checkpoint, in order. Unlike the HTTP read (?fromOpLogId=),
+ * update and patch entries keep their oldData. Serialized with writes and flushes, so the result is a consistent tail.
+ * Never loads the data of an array collection.
+ */
+const dbReadOplog = async function (db: DBConfig, collection: string): Promise<Array<Operation>> {
+    const collectionId = db.dataFiles + '/' + collection
+    if (!(await loadCollectionForWrite(db, collection))) return []
+    const entry = startupDB[collectionId]
+    if (!entry?.lock?.acquire) return []
+    const operations: Array<Operation> = []
+    const release = await entry.lock.acquire()
+    try {
+        const current = startupDB[collectionId] || entry // a flush while we waited moved the checkpoint
+        await processOplog(collection, db, current.checkPoint || 0, (operation: Operation) => operations.push(operation))
+    } finally {
+        release()
+    }
+    return operations
+}
 const writeOperationToOpLog = async function (operation: Operation, db: DBConfig) {
     const dataFiles = db.dataFiles
     const collection = operation.collection
@@ -838,7 +858,7 @@ const dbDeleteObjects = async function (db: DBConfig, collection: string, payloa
     }
     await writeOperationToOpLog(operation, db)
     applyCRUDoperation(operation, db, db.contentLength)
-    return { statusCode: 200, data: query?.returnType != 'tally' ? oldData : { tally: oldData.length } }
+    return { statusCode: 200, data: query?.returnType != 'tally' ? oldData : { tally: oldData.length }, operation }
 }
 
 /**
@@ -883,7 +903,7 @@ const dbUpdateObjects = async function (db: DBConfig, collection: string, payloa
     }
     await writeOperationToOpLog(operation, db)
     applyCRUDoperation(operation, db, db.contentLength)
-    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length } }
+    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length }, operation }
 }
 
 /**
@@ -942,7 +962,7 @@ const dbPatchObjects = async function (db: DBConfig, collection: string, payload
         }
         throw err
     }
-    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length } }
+    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length }, operation }
 }
 
 /**
@@ -997,7 +1017,7 @@ const dbCreateObjects = async function (db: DBConfig, collection: string, payloa
             entry.lastAccessed = lastAccessed
         }
     } else applyCRUDoperation(operation, db, db.contentLength)
-    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length } }
+    return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length }, operation }
 }
 
 const processMethod = async function (
@@ -1066,6 +1086,9 @@ const setupStartupDB = function (): DBConfig {
     const noopPullOplog = async function (collection: string): Promise<void> {
         return
     }
+    const noopReadOplog = async function (collection: string): Promise<Array<Operation>> {
+        return []
+    }
     const noopExecuteDBAcommad = async function (payload: any): Promise<any> {
         return
     }
@@ -1087,6 +1110,7 @@ const setupStartupDB = function (): DBConfig {
         patchObjects: noop,
         executeDBAcommand: noopExecuteDBAcommad,
         pullOplog: noopPullOplog,
+        readOplog: noopReadOplog,
         getCollectionMeta: noopGetCollectionMeta,
         headObjects: noopHeadObjects,
     }
@@ -1163,6 +1187,10 @@ const db = function (options: DBOptions) {
         }
         req.startupDB.executeDBAcommand = async function (payload: any) {
             return dbExecuteDBAcommand(req, payload, dbaContext())
+        }
+        req.startupDB.readOplog = async function (collection: string): Promise<Array<Operation>> {
+            if (!tools.isValidCollectionName(collection)) return []
+            return dbReadOplog(req.startupDB, collection)
         }
         req.startupDB.pullOplog = async function (collection: string): Promise<void> {
             if (!tools.isValidCollectionName(collection)) return

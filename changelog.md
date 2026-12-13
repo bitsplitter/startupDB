@@ -1,3 +1,8 @@
+# v2.2.0
+
+-   After a write, hooks get the oplog entry it made as `response.operation` (`opLogId`, `timestamp`, `data`, and `oldData` for update, patch and delete). The in-process writes (`req.startupDB.createObjects`, `updateObjects`, `patchObjects`, `deleteObjects`) return it the same way. It is never sent to the client.
+-   Added `req.startupDB.readOplog(collection)`: the complete oplog entries since the checkpoint, in order. Unlike `?fromOpLogId=` it keeps `oldData` for update and patch entries. It never loads the data of an array collection.
+
 # v2.1.1
 
 -   Fixed: a **flush** of an array collection that raced another flush or a write could write a `latest.json` without `data` and clear the oplog. Every later load of that collection then failed with `Cannot read properties of undefined (reading 'push')`. The flush now checks under the lock that the data is still loaded and reloads it when needed.
