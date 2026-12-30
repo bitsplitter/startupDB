@@ -1,3 +1,7 @@
+# v2.3.1
+
+-   Fixed: `ensureCollection` did nothing when the collection had been read before it existed. The read leaves an empty object collection in memory, and `ensureCollection` took that for the collection. With `storageType: 'array'` the collection then stayed an object collection: its rows got ids, and it had no checkpoint and no manifest. `ensureCollection` now creates the collection as long as nothing was written to it, and waits for a load that is on its way.
+
 # v2.3.0
 
 -   A write (`POST`, `PUT`, `PATCH`, `DELETE`) with `?fromOpLogId=` is applied only when nothing was written to the collection since that id. Otherwise nothing is written: the response is `409` with the missed oplog entries in `opLog`, or `404` when a flush removed them. See "Writing from a local copy" in the readme.

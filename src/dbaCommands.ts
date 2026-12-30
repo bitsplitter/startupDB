@@ -155,25 +155,41 @@ const writeInitialManifest = async function (req: Req, collection: string, entry
     if (entry?.options?.storageType != 'array') return
     await persist.writeManifest(collection, { checkPoint: 0, nextOpLogId: 1, savedAt: 0, lastModified: 0, options: entry.options }, req.startupDB)
 }
+/*
+ * A read of a collection that does not exist leaves an empty object collection in memory. Nothing was ever written to it,
+ * so it is not a collection yet: ensureCollection still has to create it, with the options it was asked for.
+ */
+const isPlaceholder = (entry: any): boolean =>
+    entry.data === undefined || (entry.nextOpLogId == 1 && !entry.checkPoint && !Array.isArray(entry.data) && Object.keys(entry.data).length == 0)
+
 const ensureCollection = async function (req: Req, commandParameters: CreateCommandParams, { startupDB }) {
     const collection = commandParameters.collection
     if (!collection) return { statusCode: 400, message: { error: 'No collection specified', errorId: 'z3CZhGh6zoSR' } }
     const dataFiles = req.startupDB.dataFiles
     const collectionId = dataFiles + '/' + collection
+    // A load of the collection that is on its way holds this lock: wait for it, or it puts its placeholder over the new collection
+    const lock = startupDB[collectionId]?.lock
+    const release = lock?.acquire ? await lock.acquire() : undefined
     try {
-        // A checkpoint on disk is the collection. A cache entry with no data is only a placeholder
-        // left by clearCache, so it must not block creating the collection after a drop removed the files.
-        if (persist.existsSync('./checkpoint/' + collection + '/latest.json', req.startupDB)) return { response: 'OK' }
-        if (startupDB[collectionId] !== undefined && startupDB[collectionId].data !== undefined) return { response: 'OK' }
-    } catch (err) {
-        console.log(err)
+        try {
+            // A checkpoint on disk is the collection
+            if (persist.existsSync('./checkpoint/' + collection + '/latest.json', req.startupDB)) return { response: 'OK' }
+            if (startupDB[collectionId] !== undefined && !isPlaceholder(startupDB[collectionId])) return { response: 'OK' }
+        } catch (err) {
+            console.log(err)
+        }
+        const created = tools.deepCopy(tools.EMPTY_COLLECTION)
+        if (commandParameters.options) created.options = commandParameters.options
+        if (commandParameters.options?.storageType == 'array') (<any>created).data = []
+        await persist.writeFile('./checkpoint/' + collection, 'latest.json', JSON.stringify(created), req.startupDB)
+        await writeInitialManifest(req, collection, created)
+        // Readers and writers that wait for the lock must find it on the new entry, and load the collection from disk
+        if (release) created.lock = lock
+        startupDB[collectionId] = created
+        return { response: 'OK' }
+    } finally {
+        if (release) release()
     }
-    startupDB[collectionId] = tools.deepCopy(tools.EMPTY_COLLECTION)
-    if (commandParameters.options) startupDB[collectionId].options = commandParameters.options
-    if (commandParameters.options?.storageType == 'array') startupDB[collectionId].data = []
-    await persist.writeFile('./checkpoint/' + collection, 'latest.json', JSON.stringify(startupDB[collectionId]), req.startupDB)
-    await writeInitialManifest(req, collection, startupDB[collectionId])
-    return { response: 'OK' }
 }
 const drop = async function (req: Req, commandParameters: DropCommandParams, { startupDB, faultyCollections }) {
     const collection = commandParameters.collection
