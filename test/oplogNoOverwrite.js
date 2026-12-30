@@ -18,11 +18,15 @@ const app = express()
 app.use(express.json())
 app.use('/plain', startupDB.db({ dataFiles: dataDir }))
 app.use('/mirrored', startupDB.db({ dataFiles: dataDir + '-mirrored', secondaryDataDirs: [secondaryDir] }))
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
+after(() => server.close())
 
 const J = { 'Content-Type': 'application/json' }
-const post = (route, collection, body) => request(app).post(`/${route}/${collection}`).set(J).send(body)
-const patch = (route, collection, body) => request(app).patch(`/${route}/${collection}`).set(J).send(body)
-const dbaCommand = (route, body) => request(app).post(`/${route}`).set(J).send(body)
+const post = (route, collection, body) => request(server).post(`/${route}/${collection}`).set(J).send(body)
+const patch = (route, collection, body) => request(server).patch(`/${route}/${collection}`).set(J).send(body)
+const dbaCommand = (route, body) => request(server).post(`/${route}`).set(J).send(body)
 const oplogDir = (base, collection) => path.join(base, 'oplog', collection)
 const files = (base, collection) => fs.readdirSync(oplogDir(base, collection)).sort((a, b) => parseInt(a) - parseInt(b))
 const read = (base, collection, name) => fs.readFileSync(path.join(oplogDir(base, collection), name), 'utf8')
@@ -54,7 +58,7 @@ describe('Oplog files are never overwritten', function () {
             assert.strictEqual(read(dataDir, collection, '4.json'), intruder)
         })
         it('the failed document is not in the collection', async function () {
-            const res = await request(app).get(`/plain/${collection}`).expect(200)
+            const res = await request(server).get(`/plain/${collection}`).expect(200)
             assert.deepStrictEqual(res.body.map((d) => d.id).sort(), ['d1', 'd2', 'd3'])
         })
         it('retries hit the same id and fail again, and each rejection is logged', async function () {
@@ -118,36 +122,36 @@ describe('Oplog files are never overwritten', function () {
         })
         it('PUT fails and does not change memory', async function () {
             block()
-            await request(app).put(`/plain/${collection}`).set(J).send({ id: 'a', v: 2 }).expect(500)
+            await request(server).put(`/plain/${collection}`).set(J).send({ id: 'a', v: 2 }).expect(500)
             assert.strictEqual(read(dataDir, collection, '2.json'), 'occupied')
-            const res = await request(app).get(`/plain/${collection}?id=a`).expect(200)
+            const res = await request(server).get(`/plain/${collection}?id=a`).expect(200)
             assert.strictEqual(res.body.v, 1)
             unblock()
         })
         it('DELETE fails and does not change memory', async function () {
             block()
-            await request(app).delete(`/plain/${collection}?id=a`).expect(500)
+            await request(server).delete(`/plain/${collection}?id=a`).expect(500)
             assert.strictEqual(read(dataDir, collection, '2.json'), 'occupied')
-            await request(app).get(`/plain/${collection}?id=a`).expect(200)
+            await request(server).get(`/plain/${collection}?id=a`).expect(200)
             unblock()
         })
         it('PATCH fails and rolls back the in-memory patch', async function () {
             block()
             await patch('plain', collection, { id: 'a', v: 3 }).expect(500)
             assert.strictEqual(read(dataDir, collection, '2.json'), 'occupied')
-            const res = await request(app).get(`/plain/${collection}?id=a`).expect(200)
+            const res = await request(server).get(`/plain/${collection}?id=a`).expect(200)
             assert.strictEqual(res.body.v, 1)
             unblock()
         })
         it('PATCH on a not yet existing id leaves nothing behind when rejected', async function () {
             block()
             await patch('plain', collection, { id: 'ghost', v: 1 }).expect(500)
-            await request(app).get(`/plain/${collection}?id=ghost`).expect(404)
+            await request(server).get(`/plain/${collection}?id=ghost`).expect(404)
             unblock()
         })
         it('works again once the file is gone', async function () {
             await patch('plain', collection, { id: 'a', v: 4 }).expect(200)
-            const res = await request(app).get(`/plain/${collection}?id=a`).expect(200)
+            const res = await request(server).get(`/plain/${collection}?id=a`).expect(200)
             assert.strictEqual(res.body.v, 4)
             assert.ok(read(dataDir, collection, '2.json').includes('"v":4') || read(dataDir, collection, '2.json').includes('"v": 4'))
         })
@@ -289,7 +293,7 @@ describe('Oplog files are never overwritten', function () {
                     ['1.json'],
                     'the file being written must not be visible as 2.json'
                 )
-                const res = await request(app).get(`/plain/${collection}?fromOpLogId=1`).expect(200)
+                const res = await request(server).get(`/plain/${collection}?fromOpLogId=1`).expect(200)
                 assert.deepStrictEqual(res.body, [])
             } finally {
                 releaseWrite?.()

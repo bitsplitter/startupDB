@@ -17,13 +17,17 @@ const dataDir = fs.mkdtempSync(path.join(root, 'integrity-'))
 const app = express()
 app.use(express.json())
 app.use('/db', startupDB.db({ dataFiles: dataDir }))
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
+after(() => server.close())
 
 const J = { 'Content-Type': 'application/json' }
-const post = (collection, body) => request(app).post(`/db/${collection}`).set(J).send(body)
-const get = (collection) => request(app).get(`/db/${collection}`)
-const dbaCommand = (body) => request(app).post('/db').set(J).send(body)
+const post = (collection, body) => request(server).post(`/db/${collection}`).set(J).send(body)
+const get = (collection) => request(server).get(`/db/${collection}`)
+const dbaCommand = (body) => request(server).post('/db').set(J).send(body)
 const oplogFile = (collection, name) => path.join(dataDir, 'oplog', collection, name)
-const listed = async (collection) => (await request(app).get('/db').expect(200)).body.collections.find((c) => c.name == collection)
+const listed = async (collection) => (await request(server).get('/db').expect(200)).body.collections.find((c) => c.name == collection)
 
 // Silence the expected error logging of the server
 const quietly = async (fn) => {
@@ -69,7 +73,7 @@ describe('Oplog integrity', function () {
             fs.writeFileSync(oplogFile(collection, '2.json'), saved)
             const res = await quietly(() => post(collection, { id: 'new' }).expect(500))
             assert.strictEqual(res.body.errorId, 'OPLOG_CORRUPT')
-            await quietly(() => request(app).get(`/db/${collection}?fromOpLogId=0`).expect(500))
+            await quietly(() => request(server).get(`/db/${collection}?fromOpLogId=0`).expect(500))
         })
         it('recovers after clearCache', async function () {
             await dbaCommand({ command: 'clearCache', collection }).expect(200)
@@ -137,7 +141,7 @@ describe('Oplog integrity', function () {
             assert.strictEqual((await listed(collection)).faulty, false)
         })
         it('a client that is behind the oplog still gets a 404 to reload', async function () {
-            await request(app).get(`/db/${collection}?fromOpLogId=1`).expect(404)
+            await request(server).get(`/db/${collection}?fromOpLogId=1`).expect(404)
         })
         it('is not reported by the health check, which does not read the checkpoint', async function () {
             const res = await dbaCommand({ command: 'opLogHealthCheck', collection }).expect(200)

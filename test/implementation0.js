@@ -43,11 +43,13 @@ app.use(
     })
 )
 
-const server = app.listen(3456)
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
 
 describe('Implementation: POST /leesplank/origineel', function () {
     it('should create an oplog file', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -75,7 +77,7 @@ describe('Implementation: POST /leesplank/origineel', function () {
 
 describe('Implementation: POST /leesplank/nieuw', function () {
     it('should create an oplog file', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/nieuw')
             .set('Content-type', 'application/json')
             .send([
@@ -102,7 +104,7 @@ describe('Implementation: POST /leesplank/nieuw', function () {
 
 describe('Implementation: POST /leesplank (flush origineel )', function () {
     it('should create a checkpoint file when there are unflushed documents', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'flush', collection: 'origineel', options: { archive: true } })
@@ -130,7 +132,7 @@ describe('Implementation: POST /leesplank (flush origineel )', function () {
 
 describe('Implementation: POST /leesplank (flush nieuw)', function () {
     it('should create a checkpoint file when there are unflushed documents', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'flush', collection: 'nieuw', options: { archive: true } })
@@ -144,7 +146,7 @@ describe('Implementation: POST /leesplank (flush nieuw)', function () {
 
 describe('Implementation: POST /leesplank/origineel', function () {
     it('should return the POSTed body 1', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -171,7 +173,7 @@ describe('Implementation: POST /leesplank/origineel', function () {
 
 describe('Implementation: POST /leesplank', function () {
     it('executing a flush command with an existing checkpoint should create a new checkpoint file when there are unflushed documents', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'flush', collection: 'origineel', options: { archive: true } })
@@ -187,7 +189,7 @@ describe('Implementation: POST /leesplank', function () {
 
 describe('Implementation: DELETE /leesplank/origineel', function () {
     it('should store the DELETEd body in the opLog', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/origineel?id=Wim')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -207,7 +209,7 @@ describe('Implementation: DELETE /leesplank/origineel', function () {
 
 describe('Implementation: PUT /leesplank/origineel', function () {
     it('should store the PUT body in the opLog', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -240,7 +242,7 @@ describe('Implementation: PUT /leesplank/origineel', function () {
 
 describe('Implementation PATCH /leesplank/origineel', function () {
     it('should store the PATCH body in the opLog', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -281,7 +283,7 @@ describe('Implementation PATCH /leesplank/origineel', function () {
 
 describe('Implementation: POST /leesplank', function () {
     it('executing a purgeOplog command to revert back to the last flushed state of the collection', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'purgeOplog', collection: 'origineel' })
@@ -295,7 +297,7 @@ describe('Implementation: POST /leesplank', function () {
 
 describe('Implementation POST /leesplank/parent/child', function () {
     it('should return the POSTed body 2', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/parent/child')
             .set('Content-type', 'application/json')
             .send([
@@ -316,7 +318,7 @@ describe('Implementation POST /leesplank/parent/child', function () {
 
 describe('Implementation POST /leesplank/dropThisCollection', function () {
     it('should return the POSTed body', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/dropThisCollection')
             .set('Content-type', 'application/json')
             .send([{ id: 'Aap', description: 'Een dier met een staart.' }])
@@ -331,7 +333,7 @@ describe('Implementation POST /leesplank/dropThisCollection', function () {
 
 describe('Implementation: flush command ', function () {
     it('Flush command should return a 200, ', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'flush', collection: 'dropThisCollection', options: { archive: false } })
@@ -346,13 +348,13 @@ describe('Implementation: flush command ', function () {
 })
 describe('Implementation: flush command ', function () {
     it('Flush command should return a 400 when archive options is missing, ', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'dropThisCollection' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'dropThisCollection' }).expect(400).end(done)
     })
 })
 
 describe('Implementation POST /leesplank/dropThisCollection', function () {
     it('should return the POSTed body', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/dropThisCollection')
             .set('Content-type', 'application/json')
             .send([{ id: 'Noot', description: 'Een harde vrucht.' }])
@@ -367,7 +369,7 @@ describe('Implementation POST /leesplank/dropThisCollection', function () {
 
 describe('Implementation: drop command ', function () {
     it('Drop command should return a 200 ', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'drop', collection: 'dropThisCollection' })
@@ -382,4 +384,4 @@ describe('Implementation: drop command ', function () {
 })
 
 // TODO: Write implementation tests for using zipped and unzipped JSON arrays from external sources as checkpoint
-server.close()
+after(() => server.close())

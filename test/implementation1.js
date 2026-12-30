@@ -16,17 +16,19 @@ const startupDB = require('../dist/server.js')
 app.use(express.json({ inflate: true, limit: '100mb' }))
 
 app.use('/leesplank', startupDB.db({ streamObjects: true, serveRawCheckpoint: true }))
-const server = app.listen(3456)
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
 
 describe('Behaviour flush command', function () {
     it('executing a flush command on a collection not in memory should return a 200', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'origineel' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'origineel' }).expect(200).end(done)
     })
 })
 
 describe('Implementation GET command', function () {
     it('executing a GET command should return a list of collections', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank')
             .expect(200)
             .expect({
@@ -61,7 +63,7 @@ for (test = 0; test < 10; test++) {
     describe('Implementation: POST BIG DATA ' + test + ' /leesplank/test', function () {
         this.timeout(50000)
         it('should return the POSTed body', function (done) {
-            request(app)
+            request(server)
                 .post('/leesplank/testCounter' + testCounter++ + '?returnType=tally')
                 .set('Content-type', 'application/json')
                 .send(blob)
@@ -77,7 +79,7 @@ for (test = 0; test < 10; test++) {
 describe('Implementation: flush', function () {
     this.timeout(60000)
     it('executing a flush command with an existing checkpoint should create a new checkpoint file when there are unflushed documents', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'flush', collection: 'test0' })
@@ -91,7 +93,7 @@ describe('Implementation: flush', function () {
 describe('Implementation: garbageCollector', function () {
     this.timeout(60000)
     it('executing a garbageCollector command should not impact future operations', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'garbageCollector' })
@@ -105,13 +107,13 @@ describe('Implementation: garbageCollector', function () {
 describe('Implementation: nonexisting command', function () {
     this.timeout(60000)
     it('executing a nonexisting command should result in an error', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'bogus' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'bogus' }).expect(400).end(done)
     })
 })
 
 describe('Implementation GET /leesplank/origineel', function () {
     it('should return previously flushed collection.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel')
             .expect(200)
             .expect(function (res) {
@@ -126,7 +128,7 @@ describe('Implementation GET /leesplank/origineel', function () {
 describe('Implementation: garbageCollector', function () {
     this.timeout(60000)
     it('executing a garbageCollector command should not impact future operations', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'garbageCollector' })
@@ -137,4 +139,4 @@ describe('Implementation: garbageCollector', function () {
     })
 })
 
-server.close()
+after(() => server.close())

@@ -25,6 +25,10 @@ const app = express()
 app.use(express.json({ inflate: true, limit: '100mb' }))
 
 app.use('/leesplank', startupDB.db({ readOnly: true }))
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
+after(() => server.close())
 
 fs.mkdirSync(path.join(__dirname, '..', 'tmp'), { recursive: true })
 const pullDir = fs.mkdtempSync(path.join(__dirname, '..', 'tmp', 'pullOplog-'))
@@ -38,10 +42,12 @@ pullApp.use(
     })
 )
 pullApp.use('/db', startupDB.db({ dataFiles: pullDir }))
+const pullServer = pullApp.listen(0, '127.0.0.1')
+after(() => pullServer.close())
 
 describe('Behaviour: PUT command', function () {
     it('executing a PUT command on a readonly database should return an error', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank')
             .set('Content-type', 'application/json')
             .send([
@@ -61,7 +67,7 @@ describe('Behaviour: pullOplog on a writable (secondary) server', function () {
     })
 
     it('applies new oplog files from disk without aborting the GET with 403', async function () {
-        await request(pullApp).post(`/db/${collection}`).set('Content-type', 'application/json').send({ id: 'seed', v: 1 }).expect(200)
+        await request(pullServer).post(`/db/${collection}`).set('Content-type', 'application/json').send({ id: 'seed', v: 1 }).expect(200)
 
         // Collection is warm with nextOpLogId 2. Another writer drops op 2 on the shared oplog folder.
         const op2 = {
@@ -74,7 +80,7 @@ describe('Behaviour: pullOplog on a writable (secondary) server', function () {
         fs.mkdirSync(path.join(pullDir, 'oplog', collection), { recursive: true })
         fs.writeFileSync(path.join(pullDir, 'oplog', collection, '2.json'), JSON.stringify(op2))
 
-        const res = await request(pullApp).get(`/db/${collection}`).expect(200)
+        const res = await request(pullServer).get(`/db/${collection}`).expect(200)
         const ids = res.body.map((d) => d.id).sort()
         assert.deepStrictEqual(ids, ['fromPrimary', 'seed'])
     })
@@ -98,10 +104,10 @@ describe('Behaviour: pullOplog on a writable (secondary) server', function () {
         const op5 = { operation: 'create', collection, data: [doc('after')], opLogId: 5, timestamp: { unixTimeStamp: 1, timeStamp: 'test' } }
         fs.writeFileSync(path.join(pullDir, 'oplog', collection, '5.json'), JSON.stringify(op5))
 
-        const res = await request(pullApp).get(`/db/${collection}`).expect(200)
+        const res = await request(pullServer).get(`/db/${collection}`).expect(200)
         assert.deepStrictEqual(res.body.map((d) => d.id).sort(), ['after', 'flushed3', 'flushed4', 'fromPrimary', 'seed'])
 
-        await request(pullApp).post(`/db/${collection}`).set('Content-type', 'application/json').send({ id: 'next' }).expect(200)
+        await request(pullServer).post(`/db/${collection}`).set('Content-type', 'application/json').send({ id: 'next' }).expect(200)
         assert.ok(fs.existsSync(path.join(pullDir, 'oplog', collection, '6.json')), 'the next write continues after the reloaded checkpoint')
     })
 })

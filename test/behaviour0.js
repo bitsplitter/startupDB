@@ -129,17 +129,19 @@ app.use(
 )
 
 // app.use("/leesplank", startupDB.db())
-const server = app.listen(3456)
+// One server on 127.0.0.1. request(app) would listen on all addresses at a free port for every request, and macOS can
+// hand out a port that another program holds on 127.0.0.1: that program then answers the request.
+const server = app.listen(0, '127.0.0.1')
 
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return a 200 even when the collection is not initialized.', function (done) {
-        request(app).get('/leesplank/origineel').expect(200).end(done)
+        request(server).get('/leesplank/origineel').expect(200).end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/origineel', function () {
     it('should return the POSTed body', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -162,7 +164,7 @@ describe('Behaviour: POST /leesplank/origineel', function () {
 
 describe('Behaviour after POSTn', function () {
     it('totalBytesInMemory should match stringified length of POSTed items (including metadata like timestamps)', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'inspect' })
@@ -176,13 +178,13 @@ describe('Behaviour after POSTn', function () {
 
 describe('Behaviour after POSTn', function () {
     it('Should catch an error in a failing hook during a dba command', function (done) {
-        request(app).post('/leesplank?letAllHookFail=true').set('Content-type', 'application/json').send({ command: 'inspect' }).expect(500).end(done)
+        request(server).post('/leesplank?letAllHookFail=true').set('Content-type', 'application/json').send({ command: 'inspect' }).expect(500).end(done)
     })
 })
 
 describe('Behaviour during DBA commands', function () {
     it('Should return result from prehook if one acts on a dba command', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank?letGetHookFail=209')
             .set('Content-type', 'application/json')
             .expect(209)
@@ -195,13 +197,13 @@ describe('Behaviour during DBA commands', function () {
 
 describe('Behaviour: POST /leesplank/origineel', function () {
     it('should reject non-json payloads', function (done) {
-        request(app).post('/leesplank/origineel').set('Content-type', 'application/text').send('test').expect(400).end(done)
+        request(server).post('/leesplank/origineel').set('Content-type', 'application/text').send('test').expect(400).end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/reject', function () {
     it('should return a 400 when posting a non-validating document', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/reject')
             .set('Content-type', 'application/json')
             .send([{ id: 'reject', reject: 'reject this document' }])
@@ -213,7 +215,7 @@ describe('Behaviour: POST /leesplank/reject', function () {
 
 describe('Behaviour: POST /leesplank/reject', function () {
     it('should return a 500 when posting a non-validating document that throws the validation function', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/reject')
             .set('Content-type', 'application/json')
             .send([{ id: 'reject', reject: 'Throw me an error' }])
@@ -224,13 +226,13 @@ describe('Behaviour: POST /leesplank/reject', function () {
 
 describe('Behaviour: ??? /leesplank/origineel', function () {
     it('should pass through for non-implemented methods', function (done) {
-        request(app).trace('/leesplank/origineel').set('Content-type', 'application/json').expect(404).end(done)
+        request(server).trace('/leesplank/origineel').set('Content-type', 'application/json').expect(404).end(done)
     })
 })
 
 describe('Behaviour: PUT /leesplank/origineel', function () {
     it('should return a 400 when putting a non-validating document', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/reject')
             .set('Content-type', 'application/json')
             .send([{ id: 'aap', reject: 'reject this document' }])
@@ -241,23 +243,23 @@ describe('Behaviour: PUT /leesplank/origineel', function () {
 })
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return a 404 when trying to retrieve an noexisting document.', function (done) {
-        request(app).get('/leesplank/origineel?id=Wim').expect(404).end(done)
+        request(server).get('/leesplank/origineel?id=Wim').expect(404).end(done)
     })
 })
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return the error from a hook when it fails.', function (done) {
-        request(app).get('/leesplank/origineel?letGetHookFail=409').expect(409).end(done)
+        request(server).get('/leesplank/origineel?letGetHookFail=409').expect(409).end(done)
     })
 })
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return the error from a hook when i fails.', function (done) {
-        request(app).get('/leesplank/origineel?letGetHookFail=404').expect(404).end(done)
+        request(server).get('/leesplank/origineel?letGetHookFail=404').expect(404).end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/origineel', function () {
     it('should return the POSTed body', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -280,7 +282,7 @@ describe('Behaviour: POST /leesplank/origineel', function () {
 
 describe('Behaviour: PUT /leesplank/origineel', function () {
     it('should return the PUT body', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -303,7 +305,7 @@ describe('Behaviour: PUT /leesplank/origineel', function () {
 
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return the POSTed bodys from the previous tests.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -321,7 +323,7 @@ describe('Behaviour: GET /leesplank/origineel', function () {
 
 describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
     it('should return objects matching the filter.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?filter=id in ("Mies", "Jet")')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -335,7 +337,7 @@ describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
 
 describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
     it('should return no objects when none match the filter.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?filter=id in ("Schapen")')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -347,7 +349,7 @@ describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
 })
 describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
     it('should return objects matching the filter.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?filter=id~=".*i.*"')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -361,13 +363,13 @@ describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
 
 describe('Behaviour: GET /leesplank/origineel (filtered)', function () {
     it('should return an error on an malformed filter.', function (done) {
-        request(app).get('/leesplank/origineel?filter=id~=.*i.*"').expect(400).expect('Content-Type', 'application/json; charset=utf-8').end(done)
+        request(server).get('/leesplank/origineel?filter=id~=.*i.*"').expect(400).expect('Content-Type', 'application/json; charset=utf-8').end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/origineel', function () {
     it('should return a 409 on a duplicate key', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([{ id: 'Aap', description: 'Een dier met een staart.' }])
@@ -378,7 +380,7 @@ describe('Behaviour: POST /leesplank/origineel', function () {
 
 describe('Behaviour: POST /leesplank/origineel', function () {
     it('should return a 409 on a duplicate key', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -391,13 +393,13 @@ describe('Behaviour: POST /leesplank/origineel', function () {
 })
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return a 404 when trying to retrieve an noexisting document.', function (done) {
-        request(app).get('/leesplank/origineel?id=Does').expect(404).end(done)
+        request(server).get('/leesplank/origineel?id=Does').expect(404).end(done)
     })
 })
 
 describe('Behaviour: GET /leesplank/origineel?limit=2', function () {
     it('should return an array with operations when requesting a proper oplogId', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?limit=2')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -414,7 +416,7 @@ describe('Behaviour: GET /leesplank/origineel?limit=2', function () {
 
 describe('Behaviour: GET /leesplank/origineel?limit=2&offset=1', function () {
     it('should return an array with operations when requesting a proper oplogId', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?limit=2&offset=1')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -431,7 +433,7 @@ describe('Behaviour: GET /leesplank/origineel?limit=2&offset=1', function () {
 
 describe('Behaviour: GET /leesplank/origineel?returnType=tally', function () {
     it('should return the number of documents', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?returnType=tally')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -444,7 +446,7 @@ describe('Behaviour: GET /leesplank/origineel?returnType=tally', function () {
 })
 describe('Behaviour: DELETE one document from /leesplank/origineel', function () {
     it('should return the original document', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/origineel?id=Aap')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -458,19 +460,19 @@ describe('Behaviour: DELETE one document from /leesplank/origineel', function ()
 
 describe('Behaviour: DELETE nonexisting document from /leesplank/origineel', function () {
     it('should return 200', function (done) {
-        request(app).delete('/leesplank/origineel?id=Aap').set('Content-type', 'application/json').expect(200).end(done)
+        request(server).delete('/leesplank/origineel?id=Aap').set('Content-type', 'application/json').expect(200).end(done)
     })
 })
 
 describe('Behaviour: DELETE without parameters from /leesplank/origineel', function () {
     it('should return 400', function (done) {
-        request(app).delete('/leesplank/origineel').set('Content-type', 'application/json').expect(400).end(done)
+        request(server).delete('/leesplank/origineel').set('Content-type', 'application/json').expect(400).end(done)
     })
 })
 
 describe('Behaviour: DELETE multiple documents from /leesplank/origineel', function () {
     it('should return the original documents', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/origineel?filter=id in ("Wim","Zus")')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -486,7 +488,7 @@ describe('Behaviour: DELETE multiple documents from /leesplank/origineel', funct
 
 describe('Behaviour: PUT /leesplank/origineel', function () {
     it('should return the PUT body', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -511,7 +513,7 @@ describe('Behaviour: PUT /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return the PATCH body using the jsonpatch schema', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -538,7 +540,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return the PATCH body using any schema', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -561,7 +563,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return the  body a non-existing PATCHed document', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -583,7 +585,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 })
 describe('Behaviour: DELETE one document by ID from /leesplank/origineel', function () {
     it('should return the original document', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/origineel?id=Teun')
             .expect(200)
             .expect(function (res) {
@@ -594,7 +596,7 @@ describe('Behaviour: DELETE one document by ID from /leesplank/origineel', funct
 })
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return an error on a non-validation PATCH', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -610,7 +612,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return OK when trying to patch a non-existing object', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel')
             .set('Content-type', 'application/json')
             .send([
@@ -631,7 +633,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: GET /leesplank/origineel', function () {
     it('should return the PATCHed object from the previous test', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?id=Zus')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -647,7 +649,7 @@ describe('Behaviour: GET /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should return 400 on a malformed PATCH request', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel?id=Zus')
             .set('Content-type', 'application/json')
             .send([
@@ -666,7 +668,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: PATCH /leesplank/origineel', function () {
     it('should ignore a PATCH request that does not change anythin', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/origineel?id=Zus')
             .set('Content-type', 'application/json')
             .send([
@@ -682,7 +684,7 @@ describe('Behaviour: PATCH /leesplank/origineel', function () {
 
 describe('Behaviour: GET /leesplank/origineel?returnType=array', function () {
     it('should return an array', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?returnType=array')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -696,7 +698,7 @@ describe('Behaviour: GET /leesplank/origineel?returnType=array', function () {
 
 describe('Behaviour: GET /leesplank/origineel?returnType=object', function () {
     it('should not return an array', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?returnType=object')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -710,7 +712,7 @@ describe('Behaviour: GET /leesplank/origineel?returnType=object', function () {
 
 describe('Behaviour: GET /leesplank/origineel?returnType=checkpoint', function () {
     it('should return a checkpoint object', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?returnType=checkpoint')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -725,13 +727,13 @@ describe('Behaviour: GET /leesplank/origineel?returnType=checkpoint', function (
 
 describe('Behaviour: GET /leesplank/origineel?fromOpLogId=100', function () {
     it('should return a 400 when requesting an nonexisting oplogId', function (done) {
-        request(app).get('/leesplank/origineel?fromOpLogId=aap').set('Content-type', 'application/json').expect(400).end(done)
+        request(server).get('/leesplank/origineel?fromOpLogId=aap').set('Content-type', 'application/json').expect(400).end(done)
     })
 })
 
 describe('Behaviour: GET /leesplank/origineel?fromOpLogId=1', function () {
     it('should return an array with operations when requesting a proper oplogId', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel?fromOpLogId=1')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -748,13 +750,13 @@ describe('Behaviour: GET /leesplank/origineel?fromOpLogId=1', function () {
 
 describe('Behaviour empty command', function () {
     it('executing an empty command should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({}).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({}).expect(400).end(done)
     })
 })
 
 describe('Behaviour GET command', function () {
     it('executing a GET command should return a list of collections', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank')
             .expect(200)
             .expect({
@@ -769,25 +771,25 @@ describe('Behaviour GET command', function () {
 
 describe('Behaviour unknown POST command', function () {
     it('executing an unknown POST command should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'knurft' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'knurft' }).expect(400).end(done)
     })
 })
 
 describe('Behaviour flush command without collection', function () {
     it('executing a flush command without a collection should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush' }).expect(400).end(done)
     })
 })
 
 describe('Behaviour flush command without prior checkpoint', function () {
     it('executing a flush command without a prior checkpoint should return a 200', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'origineel' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'origineel' }).expect(200).end(done)
     })
 })
 
 describe('Behaviour garbageCollector command', function () {
     it('should return a list of deleted collections', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'garbageCollector' })
@@ -801,7 +803,7 @@ describe('Behaviour garbageCollector command', function () {
 
 describe('Behaviour: POST /leesplank/silent?returnType=tally', function () {
     it('should return number of objects in payload', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/silent?returnType=tally')
             .set('Content-type', 'application/json')
             .send([
@@ -819,7 +821,7 @@ describe('Behaviour: POST /leesplank/silent?returnType=tally', function () {
 })
 describe('Behaviour: PUT /leesplank/silent?returnType=tally', function () {
     it('should return number of objects in payload', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/silent?returnType=tally')
             .set('Content-type', 'application/json')
             .send([
@@ -837,7 +839,7 @@ describe('Behaviour: PUT /leesplank/silent?returnType=tally', function () {
 })
 describe('Behaviour: DELETE /leesplank/silent?returnType=tally', function () {
     it('should return number of deleted objects', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/silent?returnType=tally&filter=id in ("Wim","Zus")')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -851,7 +853,7 @@ describe('Behaviour: DELETE /leesplank/silent?returnType=tally', function () {
 
 describe('Behaviour: PATCH /leesplank/silent', function () {
     it('should return the number of PATCHed objects', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/silent?returnType=tally')
             .set('Content-type', 'application/json')
             .send([
@@ -873,7 +875,7 @@ describe('Behaviour: PATCH /leesplank/silent', function () {
 })
 describe('Implementation POST /leesplank', function () {
     it('executing a create command without a collection should return a 400', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'create', options: { storageType: 'array' } })
@@ -884,7 +886,7 @@ describe('Implementation POST /leesplank', function () {
 
 describe('Implementation POST /leesplank', function () {
     it("executing a create command with storageType='array' creates a collection without id's", function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'create', collection: 'array2', options: { storageType: 'array' } })
@@ -895,7 +897,7 @@ describe('Implementation POST /leesplank', function () {
 
 describe('Implementation POST /leesplank', function () {
     it("executing an ensureCollection command with storageType='array' creates a collection without id's", function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'ensureCollection', collection: 'array', options: { storageType: 'array' } })
@@ -906,7 +908,7 @@ describe('Implementation POST /leesplank', function () {
 
 describe('Implementation POST /leesplank', function () {
     it('executing an ensureCollection command with without a collection returns an error', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'ensureCollection', options: { storageType: 'array' } })
@@ -917,19 +919,19 @@ describe('Implementation POST /leesplank', function () {
 
 describe('Implementation POST /leesplank', function () {
     it('executing a DROP command with without a collection returns an error', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop' }).expect(400).end(done)
     })
 })
 
 describe('Implementation POST /leesplank', function () {
     it('executing a DROP command on a non-existing collection returns OK', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop', collection: 'doesnotexist' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop', collection: 'doesnotexist' }).expect(200).end(done)
     })
 })
 
 describe('Implementation POST /leesplank', function () {
     it('executing a create command on an existing collection should return a 409', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'create', collection: 'array', options: { storageType: 'array' } })
@@ -940,7 +942,7 @@ describe('Implementation POST /leesplank', function () {
 
 describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
     it('should return numbers of objects in payload', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/array?returnType=tally')
             .set('Content-type', 'application/json')
             .send([{ description: 'Een dier met een staart.' }, { description: 'Een harde vrucht.' }, { description: 'De poes.' }])
@@ -954,7 +956,7 @@ describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
 })
 describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
     it('should return numbers of objects in payload', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/array?returnType=tally')
             .set('Content-type', 'application/json')
             .send([
@@ -972,7 +974,7 @@ describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
 })
 describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
     it('should return numbers of objects in payload, ignoring duplicates', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/array?returnType=tally')
             .set('Content-type', 'application/json')
             .send([
@@ -990,7 +992,7 @@ describe('Behaviour: POST /leesplank/array?returnType=tally', function () {
 })
 describe('Behaviour: GET /leesplank/array', function () {
     it('should return objects in array', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/array')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1004,7 +1006,7 @@ describe('Behaviour: GET /leesplank/array', function () {
 })
 describe('Behaviour: GET /leesplank/array?returnType=checkpoint', function () {
     it('should return a checkpoint object with storageType array', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/array?returnType=checkpoint')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1019,13 +1021,13 @@ describe('Behaviour: GET /leesplank/array?returnType=checkpoint', function () {
 })
 describe('Behaviour: HEAD /leesplank/array?fromOpLogId=1', function () {
     it('should return 200 even on a non-existing collection', function (done) {
-        request(app).head('/leesplank/notthere?fromOpLogId=1').set('Content-type', 'application/json').expect(200).end(done)
+        request(server).head('/leesplank/notthere?fromOpLogId=1').set('Content-type', 'application/json').expect(200).end(done)
     })
 })
 
 describe('Behaviour: HEAD /leesplank/array?fromOpLogId=1', function () {
     it('should return predictable x-headers', function (done) {
-        request(app)
+        request(server)
             .head('/leesplank/array?fromOpLogId=1')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1039,7 +1041,7 @@ describe('Behaviour: HEAD /leesplank/array?fromOpLogId=1', function () {
 })
 describe('Behaviour: GET /leesplank/array?fromOpLogId=1', function () {
     it('should return an array with operations when requesting a proper oplogId', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/array?fromOpLogId=1')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1052,24 +1054,24 @@ describe('Behaviour: GET /leesplank/array?fromOpLogId=1', function () {
 })
 describe('Behaviour POST /leesplank', function () {
     it("executing a flush command with storageType='array' creates a checkpoint", function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'array' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'flush', collection: 'array' }).expect(200).end(done)
     })
 })
 describe('Behaviour: purgeOplog', function () {
     it("executing a purgeOplog command with storageType='array' reloads the checkpoint", function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog', collection: 'array' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog', collection: 'array' }).expect(200).end(done)
     })
 })
 
 describe('Behaviour: purgeOplog', function () {
     it('executing a purgeOplog command without a collection should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog' }).expect(400).end(done)
     })
 })
 
 describe('Behaviour: GET /leesplank/array', function () {
     it('should return objects in array', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/array')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1083,12 +1085,12 @@ describe('Behaviour: GET /leesplank/array', function () {
 })
 describe('Behaviour: DELETE /leesplank/array', function () {
     it('should return a 409', function (done) {
-        request(app).delete('/leesplank/array?id=409').set('Content-type', 'application/json').expect(409).expect('Content-Type', 'application/json; charset=utf-8').end(done)
+        request(server).delete('/leesplank/array?id=409').set('Content-type', 'application/json').expect(409).expect('Content-Type', 'application/json; charset=utf-8').end(done)
     })
 })
 describe('Behaviour: UPDATE /leesplank/array', function () {
     it('should return a 409', function (done) {
-        request(app)
+        request(server)
             .put('/leesplank/array')
             .set('Content-type', 'application/json')
             .send({ id: 'Aap', description: 'Een dier met een staart.' })
@@ -1099,7 +1101,7 @@ describe('Behaviour: UPDATE /leesplank/array', function () {
 })
 describe('Behaviour: PATCH /leesplank/array', function () {
     it('should return an error on array collections', function (done) {
-        request(app)
+        request(server)
             .patch('/leesplank/array')
             .set('Content-type', 'application/json')
             .send([
@@ -1118,7 +1120,7 @@ describe('Behaviour: PATCH /leesplank/array', function () {
 })
 describe('Behaviour: POST /leesplank/genids', function () {
     it('should return a generated ID', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/genids')
             .set('Content-type', 'application/json')
             .send([{ description: 'New ID.' }])
@@ -1133,13 +1135,13 @@ describe('Behaviour: POST /leesplank/genids', function () {
 })
 describe('Behaviour: GET /leesplank/notthere', function () {
     it('should return a 200 when trying to retrieve from noexisting collection.', function (done) {
-        request(app).get('/leesplank/notthere').expect(200).end(done)
+        request(server).get('/leesplank/notthere').expect(200).end(done)
     })
 })
 
 describe('Behaviour after POST', function () {
     it('leastRecentlyUsed collection should be /Users/jeroen/startupDB/leesplank/silent)', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'inspect' })
@@ -1153,7 +1155,7 @@ describe('Behaviour after POST', function () {
 })
 describe('Behaviour after POSTing a complex object', function () {
     it('shour return the original object)', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/complex')
             .set('Content-type', 'application/json')
             .send({ id: 'complexObject', nrTiles: 17, tiles: { aap: 'Een dier met een staart.', noot: 'Een harde vrucht.' } })
@@ -1167,7 +1169,7 @@ describe('Behaviour after POSTing a complex object', function () {
 
 describe('Behaviour: GET /leesplank/complex (filtered by nonexisting property)', function () {
     it('should return nothing.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/complex?filter=tiles.mies=="De poes"')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -1180,7 +1182,7 @@ describe('Behaviour: GET /leesplank/complex (filtered by nonexisting property)',
 
 describe('Behaviour: GET /leesplank/complex (filtered by property)', function () {
     it('should return nothing.', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/complex?filter=tiles.aap=="Een dier met een staart."')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -1192,13 +1194,13 @@ describe('Behaviour: GET /leesplank/complex (filtered by property)', function ()
 })
 describe('Behaviour: PUT /leesplank/origineel', function () {
     it('should return the error from a hook when the hook throws an error.', function (done) {
-        request(app).put('/leesplank/origineel?letPutHookFail=true').send({}).expect(500).end(done)
+        request(server).put('/leesplank/origineel?letPutHookFail=true').send({}).expect(500).end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/noTimeStamps', function () {
     it('should return documents without timestamps, asserts that validator runs after addTimeStamp', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/noTimeStamps')
             .set('Content-type', 'application/json')
             .send([
@@ -1220,7 +1222,7 @@ describe('Behaviour: POST /leesplank/noTimeStamps', function () {
 })
 describe('Behaviour: Delete /leesplank/noTimeStamps?filter', function () {
     it('should documents that satisfy the filter expression', function (done) {
-        request(app)
+        request(server)
             .delete('/leesplank/noTimeStamps?filter=id=="Aap" or id=="Noot"')
             .expect(200)
             .expect('Content-Type', 'application/json; charset=utf-8')
@@ -1233,7 +1235,7 @@ describe('Behaviour: Delete /leesplank/noTimeStamps?filter', function () {
 })
 describe('Behaviour: Get /leesplank/noTimeStamps after delete', function () {
     it('should return the remaining document', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/noTimeStamps')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1247,19 +1249,19 @@ describe('Behaviour: Get /leesplank/noTimeStamps after delete', function () {
 })
 describe('Behaviour: clearCache', function () {
     it('executing a clearCache command without a collection should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'clearCache' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'clearCache' }).expect(400).end(done)
     })
 })
 
 describe('Behaviour: clearCache', function () {
     it('executing a clearCache command with a collection should return a 200', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'clearCache', collection: 'origineel' }).expect(200).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'clearCache', collection: 'origineel' }).expect(200).end(done)
     })
 })
 
 describe('Behaviour: POST /leesplank/big0', function () {
     it('store big datain a new collection', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/big0')
             .set('Content-type', 'application/json')
             .send([
@@ -1282,7 +1284,7 @@ describe('Behaviour: POST /leesplank/big0', function () {
 
 describe('Behaviour: expect GC after adding a lot of data', function () {
     it('should remove some collections from cache', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank')
             .set('Content-type', 'application/json')
             .send({ command: 'inspect' })
@@ -1300,7 +1302,7 @@ describe('Behaviour: expect GC after adding a lot of data', function () {
 
 describe('Behaviour: collection names that escape the data directory', function () {
     it('POST to an encoded ../ collection should return a 400 and write nothing', function (done) {
-        request(app)
+        request(server)
             .post('/leesplank/..%2F..%2Fescaped')
             .set('Content-type', 'application/json')
             .send({ id: 'x' })
@@ -1311,18 +1313,18 @@ describe('Behaviour: collection names that escape the data directory', function 
             .end(done)
     })
     it('GET a collection containing a backslash should return a 400', function (done) {
-        request(app).get('/leesplank/..%5Cescaped?returnType=checkpoint').expect(400).end(done)
+        request(server).get('/leesplank/..%5Cescaped?returnType=checkpoint').expect(400).end(done)
     })
     it('POST to a collection with a double slash should return a 400', function (done) {
-        request(app).post('/leesplank/parent//child').set('Content-type', 'application/json').send({ id: 'x' }).expect(400).end(done)
+        request(server).post('/leesplank/parent//child').set('Content-type', 'application/json').send({ id: 'x' }).expect(400).end(done)
     })
     it('GET a collection with a trailing slash should return the same documents as without', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank/origineel')
             .expect(200)
             .end(function (err, withoutSlash) {
                 if (err) return done(err)
-                request(app)
+                request(server)
                     .get('/leesplank/origineel/')
                     .expect(200)
                     .expect(function (res) {
@@ -1332,19 +1334,19 @@ describe('Behaviour: collection names that escape the data directory', function 
             })
     })
     it('GET a collection with a double trailing slash should return a 400', function (done) {
-        request(app).get('/leesplank/origineel//').expect(400).end(done)
+        request(server).get('/leesplank/origineel//').expect(400).end(done)
     })
     it('drop command with a ../ collection should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop', collection: '../oplog' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'drop', collection: '../oplog' }).expect(400).end(done)
     })
     it('purgeOplog command with a ../ collection in the list should return a 400', function (done) {
-        request(app).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog', collection: 'array,../..' }).expect(400).end(done)
+        request(server).post('/leesplank').set('Content-type', 'application/json').send({ command: 'purgeOplog', collection: 'array,../..' }).expect(400).end(done)
     })
 })
 
 describe('Behaviour: get /', function () {
     it('should return list of all collections', function (done) {
-        request(app)
+        request(server)
             .get('/leesplank')
             .set('Content-type', 'application/json')
             .expect(200)
@@ -1363,4 +1365,4 @@ describe('Behaviour: get /', function () {
     })
 })
 
-server.close()
+after(() => server.close())
