@@ -593,7 +593,67 @@ const dbReadOplog = async function (db: DBConfig, collection: string): Promise<A
     }
     return operations
 }
-const writeOperationToOpLog = async function (operation: Operation, db: DBConfig) {
+const OUT_OF_ORDER = 'OUT_OF_ORDER'
+
+// The fromOpLogId of a write: the last oplog entry its sender knew. Without one, a write is applied as it comes.
+const expectedOpLogIdOf = (query: any): number | undefined => (query?.fromOpLogId ? parseInt(query.fromOpLogId) : undefined)
+
+const isInOrder = (entry: Collection, expectedOpLogId: number | undefined) =>
+    expectedOpLogId === undefined || tools.orderOf(expectedOpLogId, entry.checkPoint || 0, entry.nextOpLogId) == 'current'
+
+/**
+ * Collect the oplog entries after fromOpLogId as they are sent to a client: update and patch entries without their oldData.
+ * tooOld: a flush removed entries the client has not seen, so the rest is of no use to it.
+ */
+const oplogSince = async function (db: DBConfig, collection: string, fromOpLogId: number) {
+    const opLog: Array<any> = []
+    let tooOld = true
+    // A leading gap is the 'too old' case: the client's fromOpLogId says nothing about the current checkpoint
+    await processOplog(
+        collection,
+        db,
+        fromOpLogId,
+        function (operation: Operation) {
+            if (operation.opLogId == fromOpLogId + 1) tooOld = false
+            if (operation.operation == OperationType.PATCH || operation.operation == OperationType.UPDATE) {
+                opLog.push({ operation: operation.operation, collection: operation.collection, data: operation.data, opLogId: operation.opLogId, timestamp: operation.timestamp })
+            }
+            if (operation.operation == OperationType.CREATE || operation.operation == OperationType.DELETE) {
+                opLog.push(operation)
+            }
+        },
+        'ignore'
+    )
+    return { opLog, tooOld: tooOld && opLog.length > 0 }
+}
+
+/**
+ * The answer to a write that is not based on the latest state of its collection. Nothing was written.
+ * 409 with the entries the sender missed, or 404 when they are gone and the sender has to load the collection again.
+ */
+const refuseOutOfOrder = async function (db: DBConfig, collection: string, fromOpLogId: number): Promise<DBResponse> {
+    if (isNaN(fromOpLogId)) return { statusCode: 400, message: { error: 'fromOpLogId is not a number', errorId: 'b7Jx0QeW4sUf' } }
+    const loadAgain = { statusCode: 404, message: { error: 'fromOpLogId is too old, load the collection again', errorId: 'Hn5cV2yKp9Ad' } }
+    const entry = startupDB[db.dataFiles + '/' + collection]
+    if (!entry || tools.orderOf(fromOpLogId, entry.checkPoint || 0, entry.nextOpLogId) == 'tooOld') return loadAgain
+    const { opLog, tooOld } = await oplogSince(db, collection, fromOpLogId)
+    if (tooOld || opLog.length == 0) return loadAgain // flushed while we were reading
+    return { statusCode: 409, message: { error: 'The collection changed since fromOpLogId, nothing was written', errorId: 'q3ZrT8wLm1Xc', opLog } }
+}
+
+/**
+ * Write to the oplog, unless the collection moved on since expectedOpLogId: then nothing is written and the refusal is returned.
+ */
+const writeInOrder = async function (operation: Operation, db: DBConfig, expectedOpLogId: number | undefined): Promise<DBResponse | undefined> {
+    try {
+        await writeOperationToOpLog(operation, db, expectedOpLogId)
+    } catch (err) {
+        if (err?.code != OUT_OF_ORDER) throw err
+        return refuseOutOfOrder(db, operation.collection, <number>expectedOpLogId)
+    }
+}
+
+const writeOperationToOpLog = async function (operation: Operation, db: DBConfig, expectedOpLogId?: number) {
     const dataFiles = db.dataFiles
     const collection = operation.collection
     const collectionId = dataFiles + '/' + collection
@@ -604,6 +664,8 @@ const writeOperationToOpLog = async function (operation: Operation, db: DBConfig
         // a failed write leaves no gap, and nobody else can pick the same id in the meantime.
         const entry = startupDB[collectionId]
         if (!entry) throw Object.assign(new Error(`Collection ${collection} left the cache while writing to the oplog`), { statusCode: 500 })
+        // Checked inside the lock: of two writes based on the same state, only the first is in order.
+        if (!isInOrder(entry, expectedOpLogId)) throw Object.assign(new Error(`Write to ${collection} is out of order`), { code: OUT_OF_ORDER })
         const oplogId = entry.nextOpLogId
         const date = new Date()
         operation.opLogId = oplogId
@@ -701,20 +763,9 @@ const sendOpLog = async function (req: Req, res: Res, next: NextFunction, fromOp
     if (isNaN(fromOpLogId)) return res.sendStatus(400)
     throwIfFaulty(req.startupDB, collection)
 
-    const opLog: Array<any> = []
     // When a client has old data and requests an opLogId that has been deleted (due to flush), we respond with a 404 signalling the client to reload
-    let tooOld = true
-    // A leading gap is the 'too old' case: the client's fromOpLogId says nothing about the current checkpoint
-    await processOplog(collection, req.startupDB, fromOpLogId, function (operation: Operation) {
-        if (operation.opLogId == fromOpLogId + 1) tooOld = false
-        if (operation.operation == OperationType.PATCH || operation.operation == OperationType.UPDATE) {
-            opLog.push({ operation: operation.operation, collection: operation.collection, data: operation.data, opLogId: operation.opLogId, timestamp: operation.timestamp })
-        }
-        if (operation.operation == OperationType.CREATE || operation.operation == OperationType.DELETE) {
-            opLog.push(operation)
-        }
-    }, 'ignore')
-    if (tooOld && opLog.length > 0) return res.sendStatus(404)
+    const { opLog, tooOld } = await oplogSince(req.startupDB, collection, fromOpLogId)
+    if (tooOld) return res.sendStatus(404)
     return res.send(opLog)
 }
 const getHeaders = function (collectionId: string) {
@@ -829,6 +880,8 @@ const dbDeleteObjects = async function (db: DBConfig, collection: string, payloa
     const filter = query['filter']
     if (!(await loadCollection(db, collection))) return { statusCode: 500, message: { error: 'Cannot load resource', errorId: 'nw57d91kl3z0' } }
 
+    const expectedOpLogId = expectedOpLogIdOf(query)
+    if (!isInOrder(startupDB[collectionId], expectedOpLogId)) return refuseOutOfOrder(db, collection, <number>expectedOpLogId)
     if (startupDB[collectionId]?.options?.storageType == 'array') return { statusCode: 409, message: { error: 'Cannot delete from an array collection', errorId: 'MPqDs0QgPc8g' } }
     let oldData = <ArrayOfDBDataObjects>[]
     if (id) {
@@ -856,7 +909,8 @@ const dbDeleteObjects = async function (db: DBConfig, collection: string, payloa
             timeStamp: '',
         },
     }
-    await writeOperationToOpLog(operation, db)
+    const refused = await writeInOrder(operation, db, expectedOpLogId)
+    if (refused) return refused
     applyCRUDoperation(operation, db, db.contentLength)
     return { statusCode: 200, data: query?.returnType != 'tally' ? oldData : { tally: oldData.length }, operation }
 }
@@ -876,6 +930,8 @@ const dbUpdateObjects = async function (db: DBConfig, collection: string, payloa
     // An array collection is rejected below; its manifest is enough to find that out
     if (!(await loadCollectionForWrite(db, collection))) return { statusCode: 500, message: { error: 'Cannot load resource', errorId: 'n1kl3z0w57d9' } }
 
+    const expectedOpLogId = expectedOpLogIdOf(query)
+    if (!isInOrder(startupDB[collectionId], expectedOpLogId)) return refuseOutOfOrder(db, collection, <number>expectedOpLogId)
     if (startupDB[collectionId]?.options?.storageType == 'array') return { statusCode: 409, message: { error: 'Cannot update an array collection', errorId: 'S7lC7Y1ffWp8' } }
     addIdsToItemsThatHaveNone(payload)
 
@@ -901,7 +957,8 @@ const dbUpdateObjects = async function (db: DBConfig, collection: string, payloa
             timeStamp: '',
         },
     }
-    await writeOperationToOpLog(operation, db)
+    const refused = await writeInOrder(operation, db, expectedOpLogId)
+    if (refused) return refused
     applyCRUDoperation(operation, db, db.contentLength)
     return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length }, operation }
 }
@@ -921,6 +978,8 @@ const dbPatchObjects = async function (db: DBConfig, collection: string, payload
     const collectionId = dataFiles + '/' + collection
     if (!(await loadCollection(db, collection))) return { statusCode: 500, message: { error: 'Cannot load resource', errorId: 'l3z0w57n1kd9' } }
 
+    const expectedOpLogId = expectedOpLogIdOf(query)
+    if (!isInOrder(startupDB[collectionId], expectedOpLogId)) return refuseOutOfOrder(db, collection, <number>expectedOpLogId)
     if (startupDB[collectionId]?.options?.storageType == 'array')
         return { statusCode: 409, message: { error: 'Cannot apply patch to an array collection', errorId: 'ZCssBbz1nevT' } }
     addIdsToItemsThatHaveNone(payload)
@@ -949,7 +1008,7 @@ const dbPatchObjects = async function (db: DBConfig, collection: string, payload
     // so the patch must not stay behind in memory: it would be served and checkpointed without ever having been persisted.
     const applied = payload.map((item) => startupDB[collectionId].data[item.id])
     try {
-        await writeOperationToOpLog(operation, db)
+        await writeOperationToOpLog(operation, db, expectedOpLogId)
     } catch (err) {
         const data = startupDB[collectionId]?.data
         if (data) {
@@ -960,6 +1019,8 @@ const dbPatchObjects = async function (db: DBConfig, collection: string, payload
                 else delete data[item.id]
             })
         }
+        // Another write got the lock first: this patch was computed from a state that is no longer the latest
+        if (err?.code == OUT_OF_ORDER) return refuseOutOfOrder(db, collection, <number>expectedOpLogId)
         throw err
     }
     return { statusCode: 200, data: query?.returnType != 'tally' ? payload : { tally: payload.length }, operation }
@@ -984,6 +1045,8 @@ const dbCreateObjects = async function (db: DBConfig, collection: string, payloa
     // An array collection needs no data to be written to: when it is not in memory, only its manifest is loaded
     if (!(await loadCollectionForWrite(db, collection))) return { statusCode: 500, message: { error: 'Cannot load resource', errorId: 'l57n3z0w19dk' } }
 
+    const expectedOpLogId = expectedOpLogIdOf(query)
+    if (!isInOrder(startupDB[collectionId], expectedOpLogId)) return refuseOutOfOrder(db, collection, <number>expectedOpLogId)
     if (startupDB[collectionId]?.options?.storageType != 'array') {
         if (anyObjectIdExistsInCollection(payload, startupDB[collectionId].data))
             return { statusCode: 409, message: { error: "One or more id's already exist", errorId: '9s0UuxMbjK4x' } }
@@ -1007,7 +1070,8 @@ const dbCreateObjects = async function (db: DBConfig, collection: string, payloa
             timeStamp: '',
         },
     }
-    await writeOperationToOpLog(operation, db)
+    const refused = await writeInOrder(operation, db, expectedOpLogId)
+    if (refused) return refused
     const entry = startupDB[collectionId]
     if (isArrayCollection(entry)) {
         // Keep loaded data in sync, but a write does not count as use: the garbage collector may still evict it

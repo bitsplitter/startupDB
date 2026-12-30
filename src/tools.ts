@@ -33,8 +33,21 @@ function isValidCollectionName(collection: any): boolean {
     return collection.split('/').every((segment) => segment != '' && segment != '..')
 }
 
+/*
+ * Where a write stands that was computed from the collection as it was at fromOpLogId:
+ * - 'current': nothing was written since, the write can be applied.
+ * - 'behind': others wrote since, and the oplog still holds what they wrote.
+ * - 'tooOld': a flush removed those entries, or the id was never given out: the sender has to load the collection again.
+ */
+function orderOf(fromOpLogId: number, checkPoint: number, nextOpLogId: number): 'current' | 'behind' | 'tooOld' {
+    if (fromOpLogId == nextOpLogId - 1) return 'current'
+    if (fromOpLogId >= checkPoint && fromOpLogId < nextOpLogId) return 'behind'
+    return 'tooOld'
+}
+
 export default {
     deepCopy,
+    orderOf,
     EMPTY_COLLECTION,
     ensureArray,
     isValidCollectionName,

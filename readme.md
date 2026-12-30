@@ -97,6 +97,27 @@ PATCHes can be performed by [jsonpatch](https://jsonpatch.com/). This allows for
 
 If the object has any other schema, the PATCH will be performed by javascript [Object.assign](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/assign)
 
+### Writing from a local copy: the fromOpLogId parameter
+
+A client that keeps a copy of a collection (a checkpoint plus the oplog entries it pulled with `GET /collection?fromOpLogId={id}`) computes its writes from that copy. When the copy is older than the collection, such a write can repeat or revert what others wrote: a jsonpatch `add` on an array inserts the same entries again, and a `PUT` puts back old values.
+
+To prevent that, send the id of the last oplog entry the copy holds with the write, on `POST`, `PUT`, `PATCH` and `DELETE`:
+
+`PATCH localhost:3000/myDB/user?fromOpLogId=41`
+
+The write is applied only when nothing was written to the collection since that id. The check is for the whole collection, not per document.
+
+| Situation                                              | Response                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Nothing was written since                              | `200` with the oplog entries since `fromOpLogId`: the entry of this write                        |
+| Others wrote since, and the oplog still holds it       | `409` with `{ error, errorId: "q3ZrT8wLm1Xc", opLog }`. `opLog` holds the entries since the id   |
+| A flush removed those entries, or the id never existed | `404` with `{ error, errorId: "Hn5cV2yKp9Ad" }`: load the collection again                       |
+| `fromOpLogId` is not a number                          | `400`                                                                                            |
+
+In the last three cases nothing is written. After a `409` the client applies `opLog` to its copy. It can then send the same request again when none of the documents it writes are in those entries, and otherwise has to compute the write again. Other `409` responses (an id that already exists, a write that an array collection does not support) have another `errorId` and no `opLog`.
+
+A write without `fromOpLogId` is applied as it comes. Writes from hooks (`req.startupDB.createObjects` and the like) are never checked.
+
 ## API
 
 ```

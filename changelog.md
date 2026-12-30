@@ -1,3 +1,9 @@
+# v2.3.0
+
+-   A write (`POST`, `PUT`, `PATCH`, `DELETE`) with `?fromOpLogId=` is applied only when nothing was written to the collection since that id. Otherwise nothing is written: the response is `409` with the missed oplog entries in `opLog`, or `404` when a flush removed them. See "Writing from a local copy" in the readme.
+-   **Breaking for clients that send `fromOpLogId` with a write**: before, the write was always applied and the parameter only selected the oplog entries in the response. A client with an old copy could repeat array entries (jsonpatch `add`), revert newer values, or bring back a deleted document.
+-   Fixed: a write with a `fromOpLogId` that a flush had removed was applied and then answered with `404`. It is now refused before anything is written. The same goes for a `fromOpLogId` that is not a number (`400`).
+
 # v2.2.0
 
 -   After a write, hooks get the oplog entry it made as `response.operation` (`opLogId`, `timestamp`, `data`, and `oldData` for update, patch and delete). The in-process writes (`req.startupDB.createObjects`, `updateObjects`, `patchObjects`, `deleteObjects`) return it the same way. It is never sent to the client.
