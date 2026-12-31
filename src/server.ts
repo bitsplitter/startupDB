@@ -323,8 +323,9 @@ const processOplog = async function (
     }
 }
 // null means the checkpoint file is absent. A birthtime of 0 is a real value: fileStats uses 0 for any stat error, and HEAD depends on that.
-const checkpointBirthtime = async function (db: DBConfig, fileName: string | null): Promise<number | null> {
-    if (!fileName || !persist.existsSync(fileName, db)) return null
+const checkpointBirthtime = async function (db: DBConfig, collection: string): Promise<number | null> {
+    const fileName = './checkpoint/' + collection + '/latest.json'
+    if (!persist.existsSync(fileName, db)) return null
     return (await persist.fileStats(fileName, db)).birthtimeMs
 }
 /**
@@ -362,10 +363,10 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
             startupDB[collectionId].finishedLoading = false
             startupDB[collectionId].lastAccessed = new Date().getTime()
 
-            let checkpointFile: string | null = null
+            // Taken before the checkpoint and the oplog are read. A flush replaces the file, so a later birthtime means that what we read is stale.
+            const birthtime = await checkpointBirthtime(db, collection)
             try {
                 const raw = <string>(<unknown>await persist.readFile(dataDirectory, 'latest.json', db))
-                checkpointFile = dataDirectory + '/latest.json'
                 // This contains a previously saved checkpoint
                 const parsed = JSON.parse(raw)
                 const isArray = parsed?.options?.storageType == 'array'
@@ -398,8 +399,7 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
 
             startupDB[collectionId].lock = mutex
             checkPoint = startupDB[collectionId].checkPoint || 0
-            // Taken before the oplog scan. A flush replaces this file, so a later birthtime means the snapshot we just read is stale.
-            const birthtime = await checkpointBirthtime(db, checkpointFile)
+            startupDB[collectionId].checkpointBirthtime = birthtime
             usedBytesInMemory += startupDB[collectionId].length
             const applyLoadedOperation = function (operation: Operation, length: number) {
                 startupDB[collectionId].nextOpLogId = operation.opLogId + 1
@@ -414,7 +414,7 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
             } catch (err) {
                 // A missing prefix with an unchanged checkpoint is a capped oplog: the deleted files are not coming back.
                 // A changed birthtime means a flush replaced the snapshot while we were listing. The retry reads the new one.
-                if (err?.code != OPLOG_LEADING_GAP || (await checkpointBirthtime(db, checkpointFile)) !== birthtime) {
+                if (err?.code != OPLOG_LEADING_GAP || (await checkpointBirthtime(db, collection)) !== birthtime) {
                     dropLoadedCollection()
                     throw err
                 }
@@ -424,7 +424,7 @@ const initStartupDB = async function (db: DBConfig, collection: string) {
                     dropLoadedCollection()
                     throw replayErr
                 }
-                if ((await checkpointBirthtime(db, checkpointFile)) !== birthtime) {
+                if ((await checkpointBirthtime(db, collection)) !== birthtime) {
                     dropLoadedCollection()
                     throw err
                 }
@@ -753,6 +753,7 @@ const dbaContext = () => ({
     isDataLoaded,
     manifestOf,
     toManifestOnlyEntry,
+    checkpointBirthtime,
 })
 /**
  * Send the oplog starting from the given opLogId as an array op operations
@@ -1269,18 +1270,22 @@ const db = function (options: DBOptions) {
             // Serialized with writes and loads: two pulls must never replay the same operation twice
             const release = await entry.lock.acquire()
             try {
-                if (startupDB[collectionId] !== entry) return // evicted or reloaded while we waited, the next load reads the disk
+                if (startupDB[collectionId] !== entry || !entry.finishedLoading) return // evicted or reloaded while we waited, the next load reads the disk
                 await processOplog(collection, db, entry.nextOpLogId - 1, function (operation: Operation, length: number) {
                     entry.nextOpLogId = operation.opLogId + 1
                     applyCRUDoperation(operation, db, length)
                 })
+                // Without newer oplog files there is no gap to see. Checked after the oplog, so a flush in between is not missed.
+                flushedElsewhere = (await checkpointBirthtime(db, collection)) !== entry.checkpointBirthtime
             } catch (err) {
                 if (err?.code != OPLOG_LEADING_GAP) throw err
-                // Another process flushed the operations we have not seen yet into a newer checkpoint: reload from disk
                 flushedElsewhere = true
-                entry.finishedLoading = false
-                usedBytesInMemory -= entry.length || 0
             } finally {
+                // Another process flushed operations we may not have seen into a newer checkpoint: reload from disk
+                if (flushedElsewhere) {
+                    entry.finishedLoading = false
+                    usedBytesInMemory -= entry.length || 0
+                }
                 release()
             }
             if (flushedElsewhere) await loadCollection(db, collection)

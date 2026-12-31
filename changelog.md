@@ -1,3 +1,7 @@
+# v2.3.2
+
+-   Fixed: `req.startupDB.pullOplog` missed the last changes when another process flushed them before they were pulled. After a flush the oplog folder is empty, which looked like "nothing new", so the copy stayed old until the next write. `pullOplog` now also compares the birthtime of `latest.json` with that of the checkpoint the copy was loaded from, and loads the collection again when it differs.
+
 # v2.3.1
 
 -   Fixed: `ensureCollection` did nothing when the collection had been read before it existed. The read leaves an empty object collection in memory, and `ensureCollection` took that for the collection. With `storageType: 'array'` the collection then stayed an object collection: its rows got ids, and it had no checkpoint and no manifest. `ensureCollection` now creates the collection as long as nothing was written to it, and waits for a load that is on its way.

@@ -28,7 +28,7 @@ const hasCheckpointData = function (entry: any, isDataLoaded: (entry: any) => bo
     if (entry.options?.storageType == 'array') return Array.isArray(entry.data)
     return typeof entry.data == 'object' && entry.data !== null
 }
-const flush = async function (req: Req, commandParameters: FlushCommandParams, { startupDB, initStartupDB, isDataLoaded, manifestOf, toManifestOnlyEntry }) {
+const flush = async function (req: Req, commandParameters: FlushCommandParams, { startupDB, initStartupDB, isDataLoaded, manifestOf, toManifestOnlyEntry, checkpointBirthtime }) {
     const collection = commandParameters.collection
     const archive = commandParameters.options?.archive
     if (!collection) return { statusCode: 400, message: { error: 'No collection specified', errorId: 'tp5ut557FOBN' } }
@@ -84,7 +84,7 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
         const savedAt = new Date()
         let bufferToPersist = ''
         try {
-            bufferToPersist = JSON.stringify({ ...startupDB[collectionId], checkPoint: newCheckPoint, savedAt: savedAt })
+            bufferToPersist = JSON.stringify({ ...startupDB[collectionId], checkPoint: newCheckPoint, savedAt: savedAt, checkpointBirthtime: undefined })
         } catch (err) {
             debugLogger(err)
             return { statusCode: 500, message: { error: 'Cannot serialize checkpoint, object too large?', errorId: 'RKdCqPkPyr7p' } }
@@ -123,6 +123,7 @@ const flush = async function (req: Req, commandParameters: FlushCommandParams, {
         // Only commit in-memory state after the new checkpoint is durably in place.
         startupDB[collectionId].checkPoint = newCheckPoint
         startupDB[collectionId].savedAt = savedAt
+        startupDB[collectionId].checkpointBirthtime = await checkpointBirthtime(req.startupDB, collection)
         if (req.startupDB.options.opLogArchive != undefined && archive == true) await moveOpLog(collection, oldCheckPoint, newCheckPoint, req.startupDB)
         else await clearOplog(collection, oldCheckPoint, newCheckPoint, req.startupDB)
         if (isArray && !wasLoaded) toManifestOnlyEntry(collectionId, startupDB[collectionId])

@@ -121,6 +121,8 @@ export interface Collection {
     finishedLoading: boolean
     // An array collection known only from its manifest: no data in memory, writes go straight to the oplog
     manifestOnly?: boolean
+    // Birthtime of the latest.json this data was loaded from or flushed to, null when there was none. Only in memory.
+    checkpointBirthtime?: number | null
 }
 
 export enum OperationType {
